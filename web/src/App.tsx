@@ -21,7 +21,13 @@ import {
   type RefNote,
 } from './reference';
 import { computeScore, type ScoreBreakdown } from './score';
-import { getSong, listSongs, saveSong, type Song } from './api';
+import {
+  createSong,
+  getSong,
+  listSongs,
+  saveSong,
+  type Song,
+} from './api';
 import {
   YouTubePlayer,
   parseYouTubeUrl,
@@ -278,6 +284,21 @@ export default function App() {
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
     [serverUrl, loadRef],
+  );
+
+  // Push the currently-loaded (local) reference to the server as a new song.
+  const handleCreateSong = useCallback(
+    (title: string, artist: string) => {
+      if (!ref || !serverUrl) return;
+      createSong(serverUrl, { title, artist, reference: ref })
+        .then((song) => {
+          setServerSong(song);
+          setSongs((list) => [...list, song]);
+          setError(null);
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    },
+    [ref, serverUrl],
   );
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
@@ -723,6 +744,7 @@ export default function App() {
         songs={songs}
         serverSongId={serverSong?.id ?? null}
         onLoadSong={loadSong}
+        onCreateSong={handleCreateSong}
       />
       <div ref={playerHostRef} className="video" />
       <div className="edit-toggle">

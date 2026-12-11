@@ -7,3 +7,6 @@ build/
 dist/
 *.ref.json
 *.png
+*.db
+*.db-wal
+*.db-shm

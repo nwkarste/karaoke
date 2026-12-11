@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { Song } from '../api';
 import type { Reference } from '../reference';
 
@@ -30,6 +30,7 @@ interface Props {
   songs: Song[];
   serverSongId: string | null;
   onLoadSong: (id: string) => void;
+  onCreateSong: (title: string, artist: string) => void;
 }
 
 function fmt(t: number): string {
@@ -72,11 +73,17 @@ export function Controls({
   songs,
   serverSongId,
   onLoadSong,
+  onCreateSong,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [showNew, setShowNew] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newArtist, setNewArtist] = useState('');
   const duration = ref?.duration ?? 0;
   const max = duration > 0 ? duration : 1;
   const counting = countdown !== null;
+  // A local (non-server) reference can be pushed to the server as a new song.
+  const canCreateSong = !!ref && serverSongId === null && !!serverUrl;
 
   return (
     <div className="controls">
@@ -178,7 +185,48 @@ export function Controls({
             ))}
           </select>
         )}
+        {canCreateSong && (
+          <button
+            onClick={() => {
+              setNewTitle('');
+              setNewArtist('');
+              setShowNew(true);
+            }}
+            disabled={playing || counting}
+            title="Push this local reference to the server as a new song"
+          >
+            + New song
+          </button>
+        )}
       </div>
+      {showNew && (
+        <div className="row new-song">
+          <input
+            className="new-song-input"
+            type="text"
+            placeholder="Title"
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+          />
+          <input
+            className="new-song-input"
+            type="text"
+            placeholder="Artist (optional)"
+            value={newArtist}
+            onChange={(e) => setNewArtist(e.target.value)}
+          />
+          <button
+            onClick={() => {
+              onCreateSong(newTitle.trim(), newArtist.trim());
+              setShowNew(false);
+            }}
+            disabled={!newTitle.trim()}
+          >
+            Create
+          </button>
+          <button onClick={() => setShowNew(false)}>Cancel</button>
+        </div>
+      )}
       <div className="row">
         <button
           onClick={onRestart}

@@ -335,6 +335,21 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
+.new-song {
+  gap: 8px;
+}
+
+.new-song-input {
+  flex: 1;
+  min-width: 140px;
+  background: #141a23;
+  color: #e6e9ef;
+  border: 1px solid #2c3542;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+
 .offset {
   display: inline-flex;
   align-items: center;
