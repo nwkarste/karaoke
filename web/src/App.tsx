@@ -729,6 +729,16 @@ export default function App() {
 
   const saveReference = useCallback(() => {
     if (!editableNotes || !effRef) return;
+    // Reset the unsaved-changes baseline to the current (saved) state so the
+    // indicator clears after a successful save. Called from every save path.
+    const resetBaseline = () => {
+      editBaselineRef.current = {
+        notes: editableNotes.map((n) => ({ ...n })),
+        lyrics: (editableLyrics ?? []).map((l) => ({ ...l })),
+        title: editTitle.trim(),
+        artist: editArtist.trim(),
+      };
+    };
     const out = buildReference(
       effRef.source,
       effRef.sampleRate,
@@ -753,6 +763,7 @@ export default function App() {
           // shows the saved notes/lyrics, not the stale pre-edit versions.
           setRef(song.reference);
           setLyrics(song.lyrics);
+          resetBaseline();
           setError(null);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
@@ -791,7 +802,10 @@ export default function App() {
         })
         .then((handle) => handle.createWritable())
         .then((w) => w.write(text).then(() => w.close()))
-        .then(() => setRef(out))
+        .then(() => {
+          setRef(out);
+          resetBaseline();
+        })
         .catch((err) => {
           if ((err as Error)?.name !== 'AbortError') {
             setError(`Save failed: ${String(err)}`);
@@ -809,7 +823,8 @@ export default function App() {
     a.click();
     URL.revokeObjectURL(url);
     setRef(out);
-  }, [editableNotes, effRef, serverSong, serverUrl, editTitle, editArtist]);
+    resetBaseline();
+  }, [editableNotes, effRef, serverSong, serverUrl, editTitle, editArtist, editableLyrics]);
 
   // Open the mic once; reuse it across play/pause so restart is instant.
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
