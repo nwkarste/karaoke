@@ -6,6 +6,7 @@ from karaoke.yt_extract import (
     ExtractJob,
     YouTubeExtractor,
     is_youtube_url,
+    strip_query,
 )
 
 
@@ -16,6 +17,28 @@ def test_is_youtube_url_accepts_real_urls():
     assert is_youtube_url("https://m.youtube.com/watch?v=abc123")
     assert is_youtube_url("https://music.youtube.com/watch?v=abc123")
     assert is_youtube_url("https://youtube.com/shorts/abc123")
+
+
+def test_strip_query_drops_playlist_links():
+    # A shared/related-video link with a ?list= param -> just the video.
+    assert (
+        strip_query("https://youtu.be/SWFA0d2vIUk?list=RDSWFA0d2vIUk")
+        == "https://youtu.be/SWFA0d2vIUk"
+    )
+    # A watch link keeps the ?v= video id but drops ?list=.
+    assert (
+        strip_query("https://youtube.com/watch?v=abc123&list=RD123")
+        == "https://youtube.com/watch?v=abc123"
+    )
+    # A watch link with no list param is unchanged.
+    assert (
+        strip_query("https://youtube.com/watch?v=abc123")
+        == "https://youtube.com/watch?v=abc123"
+    )
+    # A URL with no query is unchanged.
+    assert strip_query("https://youtu.be/abc123") == "https://youtu.be/abc123"
+    # Whitespace is stripped.
+    assert strip_query("  https://youtu.be/abc123?list=RD  ") == "https://youtu.be/abc123"
 
 
 def test_is_youtube_url_rejects_non_youtube():

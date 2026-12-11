@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlunparse, urlparse
 
 log = logging.getLogger("karaoke.yt_extract")
 
@@ -44,6 +45,22 @@ _YT_RE = re.compile(
 def is_youtube_url(url: str) -> bool:
     """True if ``url`` looks like a YouTube URL (the sanitization gate)."""
     return bool(_YT_RE.match(url.strip()))
+
+
+def strip_query(url: str) -> str:
+    """Drop the ``?list=`` playlist param from a YouTube URL (keep the video).
+
+    Shared/related-video links carry a ``?list=RD…`` parameter that makes
+    ``yt-dlp`` treat the URL as a playlist and resolve every related video —
+    which hangs. We only want the single video, so discard the ``list`` param
+    while preserving the video id (``?v=…`` on watch links, the path on the
+    youtu.be/shorts forms).
+    """
+    p = urlparse(url.strip())
+    params = parse_qsl(p.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in params if k != "list"]
+    query = urlencode(kept)
+    return urlunparse((p.scheme, p.netloc, p.path, p.params, query, ""))
 
 
 def _now_iso() -> str:
@@ -215,6 +232,8 @@ class YouTubeExtractor:
         url = url.strip()
         if not is_youtube_url(url):
             raise ValueError("not a valid YouTube URL")
+        # Drop ?list=… playlist links (they make yt-dlp hang) — keep the video.
+        url = strip_query(url)
         job = ExtractJob(id=uuid.uuid4().hex[:12], url=url)
         self.jobs[job.id] = job
         self._queue.put(job.id)
