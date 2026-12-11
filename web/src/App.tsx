@@ -47,6 +47,19 @@ function genSessionCode(): string {
   return c;
 }
 
+/**
+ * Derive a sensible phone-join URL from the host's (HTTPS) server URL. Phones
+ * join over plain HTTP (no mic, so no self-signed cert is needed): switch the
+ * scheme to http and map the default HTTPS port (8443) to the default HTTP
+ * port (8000). The result is editable in the QR card.
+ */
+function derivePhoneUrl(serverUrl: string): string {
+  return serverUrl
+    .trim()
+    .replace(/^https/i, 'http')
+    .replace(/:8443(?=\/|$)/, ':8000');
+}
+
 /** Maps the mic's AudioContext clock onto song position. */
 interface Clock {
   captureTime: number; // capture.time at the reference instant
@@ -84,6 +97,11 @@ export default function App() {
     }
     return '';
   });
+  // The URL phones scan to join: plain HTTP (no mic, so no cert). Defaults to
+  // a derivation of the server URL; editable in the QR card.
+  const [phoneBaseUrl, setPhoneBaseUrl] = useState(() =>
+    derivePhoneUrl(serverUrl),
+  );
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
   const [editing, setEditing] = useState(false);
@@ -879,12 +897,19 @@ export default function App() {
 
   return (
     <div className="app">
-      {sessionCode && serverUrl && (
+      {sessionCode && phoneBaseUrl.trim() && (
         <div className="session-qr">
           <QrCode
-            value={`${serverUrl.replace(/\/+$/, '')}/?code=${sessionCode}#/phone`}
+            value={`${phoneBaseUrl.replace(/\/+$/, '')}/?code=${sessionCode}#/phone`}
             size={140}
             title="Scan to join from a phone"
+          />
+          <input
+            className="session-qr-url"
+            type="text"
+            value={phoneBaseUrl}
+            onChange={(e) => setPhoneBaseUrl(e.target.value)}
+            title="Phone join URL (plain HTTP — phones don't use the mic/cert)"
           />
           <div className="session-qr-label">📡 {sessionCode} · scan to join</div>
         </div>

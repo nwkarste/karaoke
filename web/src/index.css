@@ -531,6 +531,17 @@ button.primary:hover:not(:disabled) {
   color: #e6e9ef;
 }
 
+.session-qr-url {
+  width: 168px;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  font-size: 12px;
+  border: 1px solid #333a45;
+  border-radius: 6px;
+  background: #12161c;
+  color: #cdd3dd;
+}
+
 /* --- Phone remote (Jackbox-style) --- */
 .phone {
   max-width: 480px;
