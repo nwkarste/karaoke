@@ -180,3 +180,7 @@ button.primary:hover:not(:disabled) {
 .diag.muted {
   color: #4b5563;
 }
+
+.diag-err {
+  color: #ff7b72;
+}

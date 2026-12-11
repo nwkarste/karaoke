@@ -25,6 +25,7 @@ export class MicCapture {
   private stream: MediaStream | null = null;
   private node: AudioWorkletNode | null = null;
   private workletDebug: WorkletDebug | null = null;
+  private workletError: string | null = null;
   private readonly onChunk: (chunk: MicChunk) => void;
 
   constructor(onChunk: (chunk: MicChunk) => void) {
@@ -45,6 +46,10 @@ export class MicCapture {
 
   get debug(): WorkletDebug | null {
     return this.workletDebug;
+  }
+
+  get error(): string | null {
+    return this.workletError;
   }
 
   async start(): Promise<void> {
@@ -72,7 +77,12 @@ export class MicCapture {
         t?: number;
         s?: Float32Array;
         debug?: WorkletDebug;
+        debugError?: string;
       };
+      if (data.debugError) {
+        this.workletError = data.debugError;
+        return;
+      }
       if (data.debug) {
         this.workletDebug = data.debug;
         return;

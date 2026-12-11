@@ -7,6 +7,7 @@ export interface DiagnosticsData {
   sampleRate: number;
   state: AudioContextState;
   worklet: WorkletDebug | null;
+  workletError: string | null;
   level: number; // 0..1 RMS of the latest chunk
   last: PitchResult | null;
 }
@@ -34,8 +35,13 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
     ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s`
     : 'wl silent';
   return (
-    <div className="diag">
-      mic: on · ctx {d.state} · {d.sampleRate}Hz · {wl} · {d.chunks} chunks · level {levelPct}% · {det}
-    </div>
+    <>
+      <div className="diag">
+        mic: on · ctx {d.state} · {d.sampleRate}Hz · {wl} · {d.chunks} chunks · level {levelPct}% · {det}
+      </div>
+      {d.workletError && (
+        <div className="diag diag-err">⚠ worklet: {d.workletError}</div>
+      )}
+    </>
   );
 }

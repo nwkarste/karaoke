@@ -45,6 +45,7 @@ export default function App() {
     sampleRate: 0,
     state: 'closed',
     worklet: null,
+    workletError: null,
     level: 0,
     last: null,
   });
@@ -130,6 +131,7 @@ export default function App() {
         sampleRate: cap.sampleRate,
         state: cap.state,
         worklet: cap.debug,
+        workletError: cap.error,
         level: levelRef.current,
         last: liveRef.current?.last ?? null,
       });
