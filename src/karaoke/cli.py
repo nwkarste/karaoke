@@ -24,6 +24,8 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             voicing_threshold=args.voicing,
             separate=not args.no_separate,
             save_vocals=args.vocals_out,
+            energy_threshold_frac=args.energy_threshold,
+            min_frames=args.min_frames,
             on_progress=print,
         )
     except ModuleNotFoundError as e:
@@ -78,7 +80,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--voicing",
         type=float,
         default=0.5,
-        help="voicing probability threshold (default: 0.5)",
+        help="voicing probability threshold (default: 0.5; raise to drop more "
+        "low-confidence notes)",
+    )
+    ex.add_argument(
+        "--energy-threshold",
+        type=float,
+        default=0.01,
+        help="energy gate: fraction of peak RMS below which frames are "
+        "dropped (default: 0.01; raise to drop more quiet notes)",
+    )
+    ex.add_argument(
+        "--min-frames",
+        type=int,
+        default=3,
+        help="minimum note length in frames (default: 3; raise to drop short "
+        "blips)",
     )
     ex.add_argument(
         "--plot",

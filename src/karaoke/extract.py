@@ -30,6 +30,8 @@ def extract(
     voicing_threshold: float = 0.5,
     separate: bool = True,
     save_vocals: str | Path | None = None,
+    energy_threshold_frac: float = 0.01,
+    min_frames: int = 3,
     on_progress: Progress = _noop,
 ) -> Reference:
     """Extract a pitch reference from a song file.
@@ -44,9 +46,15 @@ def extract(
             quick/rough reference; "full" tracks quiet/noisy vocal stems far
             better, which matters for karaoke scoring.
         voicing_threshold: voicing probability below which frames are
-            treated as unvoiced.
+            treated as unvoiced. Raise it (e.g. 0.6) to drop more
+            low-confidence / superfluous notes.
         separate: run Demucs vocal separation (disable for a-cappella).
         save_vocals: if given, also write the separated vocal stem here.
+        energy_threshold_frac: energy gate — frames whose local RMS is below
+            this fraction of the peak frame RMS are dropped. Raise it (e.g.
+            0.02) to drop more quiet / superfluous notes.
+        min_frames: minimum note length in frames; shorter spans are dropped
+            or merged. Raise it (e.g. 5) to drop short blips.
         on_progress: callback for status lines.
 
     Returns:
@@ -89,7 +97,9 @@ def extract(
     # Energy gate first: CREPE hallucinates confident pitch on the noise floor
     # (e.g. a piano intro the separator reduced to near-silence), so drop
     # frames whose local RMS is at the floor before trusting its voicing.
-    f0, voice = energy_gate(f0, voice, vocals, sr, hop)
+    f0, voice = energy_gate(
+        f0, voice, vocals, sr, hop, threshold_frac=energy_threshold_frac
+    )
     f0, voice = gate_voicing(f0, voice, voicing_threshold)
     f0, voice = fill_gaps(f0, voice, hop)
     f0 = median_filter(f0, k=5)
@@ -100,7 +110,7 @@ def extract(
     f0 = fix_octaves_spectral(f0, voice, vocals, sr, hop)
 
     # 5. note segmentation
-    notes = segment_notes(f0, hop)
+    notes = segment_notes(f0, hop, min_frames=min_frames)
     progress(f"segmented {len(notes)} notes")
 
     return Reference(

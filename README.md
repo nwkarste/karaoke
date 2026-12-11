@@ -47,8 +47,16 @@ Options:
 - `--model {tiny,small,medium,large,full}` — CREPE model capacity (default `full`).
   `full` tracks quiet/noisy vocal stems far better (recommended); `small`
   is faster for a quick/rough reference.
-- `--voicing 0.5` — voicing probability threshold
+- `--voicing 0.5` — voicing probability threshold (raise to drop more notes)
+- `--energy-threshold 0.01` — energy gate: drop frames below this fraction of
+  peak RMS (raise to drop more quiet/superfluous notes)
+- `--min-frames 3` — minimum note length in frames (raise to drop short blips)
 - `--plot [PATH]` — save a pitch-curve PNG preview
+
+> **Tuning note count:** if a reference has superfluous notes, raise the
+> gating, e.g. `karaoke extract song.mp3 --voicing 0.6 --energy-threshold
+> 0.02 --min-frames 5`. Raising these drops more notes (a few may end up
+> missing); lowering them keeps more.
 
 ## Web app (M1)
 
