@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Song } from '../api';
 import { SongPicker } from './SongPicker';
 import type { Reference } from '../reference';
@@ -14,7 +14,6 @@ interface Props {
   onRestart: () => void;
   onCountdownPlay: () => void;
   onSeek: (t: number) => void;
-  onLoadFile: (file: File) => void;
   showDiag: boolean;
   onToggleDiag: (v: boolean) => void;
   transpose: number;
@@ -68,7 +67,6 @@ export function Controls({
   onRestart,
   onCountdownPlay,
   onSeek,
-  onLoadFile,
   showDiag,
   onToggleDiag,
   transpose,
@@ -98,7 +96,6 @@ export function Controls({
   onQueueSong,
   onSkip,
 }: Props) {
-  const fileRef = useRef<HTMLInputElement>(null);
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newArtist, setNewArtist] = useState('');
@@ -131,20 +128,6 @@ export function Controls({
   return (
     <div className="controls">
       <div className="row">
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".json,application/json"
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onLoadFile(f);
-            e.target.value = '';
-          }}
-        />
-        <button onClick={() => fileRef.current?.click()} disabled={playing || counting}>
-          Load reference…
-        </button>
         <button
           onClick={editing ? onStopEditing : onStartEditing}
           disabled={!editing && !ref}
@@ -160,18 +143,6 @@ export function Controls({
           />
           Diagnostics
         </label>
-        <label className="transpose">
-          Octave
-          <input
-            type="range"
-            min={-24}
-            max={24}
-            step={12}
-            value={transpose}
-            onChange={(e) => onTranspose(parseInt(e.target.value, 10))}
-          />
-          <span className="transpose-val">{transposeLabel(transpose)}</span>
-        </label>
         <span className="spacer" />
         <span className="ref-name">{ref ? ref.source : 'no reference'}</span>
         {error && <span className="error">{error}</span>}
@@ -186,6 +157,18 @@ export function Controls({
             onChange={(e) => onOffset(parseFloat(e.target.value) || 0)}
           />
           s
+        </label>
+        <label className="transpose">
+          Octave
+          <input
+            type="range"
+            min={-24}
+            max={24}
+            step={12}
+            value={transpose}
+            onChange={(e) => onTranspose(parseInt(e.target.value, 10))}
+          />
+          <span className="transpose-val">{transposeLabel(transpose)}</span>
         </label>
         <label className="offset">
           Vol

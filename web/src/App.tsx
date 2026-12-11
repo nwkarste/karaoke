@@ -18,11 +18,9 @@ import type { PitchPoint } from './live';
 import { LivePitch } from './live';
 import {
   buildReference,
-  loadReferenceFile,
   midiToHz,
   midiToName,
   noteAt,
-  ReferenceError,
   transposeRef,
   type Reference,
   type RefNote,
@@ -417,17 +415,6 @@ export default function App() {
       void loadTrackFor(null);
     },
     [cancelCountdown, loadTrackFor],
-  );
-
-  const handleLoadFile = useCallback(
-    async (file: File) => {
-      try {
-        loadRef(await loadReferenceFile(file));
-      } catch (e) {
-        setError(e instanceof ReferenceError ? e.message : String(e));
-      }
-    },
-    [loadRef],
   );
 
   // --- Reference server: pull a shared song library over HTTP ---
@@ -1293,7 +1280,6 @@ export default function App() {
         onSkip={doSkip}
         onCountdownPlay={() => startCountdown(pos)}
         onSeek={seek}
-        onLoadFile={handleLoadFile}
         showDiag={showDiag}
         onToggleDiag={setShowDiag}
         transpose={transpose}
