@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Song } from '../api';
+import { SongPicker } from './SongPicker';
 import type { Reference } from '../reference';
 
 interface Props {
@@ -86,33 +87,11 @@ export function Controls({
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newArtist, setNewArtist] = useState('');
-  const [songFilter, setSongFilter] = useState('');
-  const [songSort, setSongSort] = useState<'artist' | 'title'>('artist');
   const duration = ref?.duration ?? 0;
   const max = duration > 0 ? duration : 1;
   const counting = countdown !== null;
   // A local (non-server) reference can be pushed to the server as a new song.
   const canCreateSong = !!ref && serverSongId === null && !!serverUrl;
-
-  // The songs shown in the dropdown: filtered by the search text (title or
-  // artist) and sorted by the chosen key — artist, then title (the default),
-  // or title, then artist.
-  const visibleSongs = useMemo(() => {
-    const q = songFilter.trim().toLowerCase();
-    const list = q
-      ? songs.filter(
-          (s) =>
-            s.title.toLowerCase().includes(q) ||
-            s.artist.toLowerCase().includes(q),
-        )
-      : songs.slice();
-    list.sort((a, b) =>
-      songSort === 'title'
-        ? a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist)
-        : a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title),
-    );
-    return list;
-  }, [songs, songFilter, songSort]);
 
   return (
     <div className="controls">
@@ -214,47 +193,7 @@ export function Controls({
         <button onClick={onLoadSongs} disabled={!serverUrl}>
           Load songs
         </button>
-        {songs.length > 0 && (
-          <>
-            <input
-              className="song-filter"
-              type="text"
-              placeholder="Filter songs…"
-              value={songFilter}
-              onChange={(e) => setSongFilter(e.target.value)}
-            />
-            <select
-              className="song-sort"
-              value={songSort}
-              onChange={(e) => setSongSort(e.target.value as 'artist' | 'title')}
-              title="Sort the song list"
-            >
-              <option value="artist">Artist A–Z</option>
-              <option value="title">Title A–Z</option>
-            </select>
-            <select
-              className="song-select"
-              value={serverSongId ?? ''}
-              onChange={(e) => {
-                const id = e.target.value;
-                if (id) onLoadSong(id);
-              }}
-            >
-              <option value="">
-                {songFilter.trim()
-                  ? `— ${visibleSongs.length} match${
-                      visibleSongs.length === 1 ? '' : 'es'
-                    } —`
-                  : '— choose a song —'}
-              </option>
-              {visibleSongs.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.artist ? `${s.artist} — ${s.title}` : s.title}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
+        <SongPicker songs={songs} value={serverSongId} onSelect={onLoadSong} />
         {serverSongId !== null && (
           <button
             onClick={onDeleteSong}

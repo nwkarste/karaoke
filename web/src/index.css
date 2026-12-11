@@ -304,9 +304,17 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
-.song-select {
+.song-picker {
+  position: relative;
   flex: 1;
   min-width: 200px;
+}
+
+.song-select {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
   background: #141a23;
   color: #e6e9ef;
   border: 1px solid #2c3542;
@@ -315,9 +323,22 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
+.song-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: #10151d;
+  border: 1px solid #2c3542;
+  border-radius: 8px;
+  padding: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
 .song-filter {
-  flex: 1;
-  min-width: 130px;
+  width: 100%;
+  box-sizing: border-box;
   background: #141a23;
   color: #e6e9ef;
   border: 1px solid #2c3542;
@@ -327,12 +348,48 @@ button.primary:hover:not(:disabled) {
 }
 
 .song-sort {
-  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
   background: #141a23;
   color: #e6e9ef;
   border: 1px solid #2c3542;
   border-radius: 6px;
   padding: 7px 10px;
+  font-size: 14px;
+}
+
+.song-list {
+  margin-top: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.song-item {
+  text-align: left;
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #e6e9ef;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.song-item:hover {
+  background: #1f2733;
+}
+
+.song-item.active {
+  background: #26324a;
+}
+
+.song-empty {
+  padding: 8px 10px;
+  color: #8a93a3;
   font-size: 14px;
 }
 
