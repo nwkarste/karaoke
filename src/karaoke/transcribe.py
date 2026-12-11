@@ -67,15 +67,12 @@ def transcribe(
 
     size = model_size or os.environ.get("KARAOKE_WHISPER_MODEL", "medium")
     model = WhisperModel(size, device="cpu", compute_type="int8")
-    # temperature=0.0 (a scalar, not the default list [0.0, 0.2, ...])
-    # disables faster-whisper's fallback mechanism, which retries at higher
-    # temperatures when the result looks low-confidence. On noisy/instrumental
-    # audio the fallback produces hallucinated lyrics (e.g. "Little Love
-    # Tonight" over an intro); a single 0.0 keeps decoding deterministic.
     audio = path if isinstance(path, np.ndarray) else str(path)
-    segments, _info = model.transcribe(
-        audio, language=language, temperature=0.0
-    )
+    # Uses faster-whisper's default temperature (the fallback list
+    # [0.0, 0.2, ...]). This produces more complete lyrics than temperature=0
+    # (which misses lines); the occasional instrumental hallucination is
+    # handled by the filters below (placeholder, over-long, no-alnum).
+    segments, _info = model.transcribe(audio, language=language)
     lyrics: list[dict[str, Any]] = []
     for seg in segments:
         text = seg.text.strip()
