@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
+import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { PitchStrip } from './components/PitchStrip';
 import { Readout } from './components/Readout';
 import { MicCapture } from './audio/mic';
@@ -36,6 +37,15 @@ export default function App() {
   const clockRef = useRef<Clock>({ captureTime: 0, song: 0 });
   const durRef = useRef(0);
   const countdownTimerRef = useRef<number | null>(null);
+  const chunksRef = useRef(0);
+  const levelRef = useRef(0);
+  const [diag, setDiag] = useState<DiagnosticsData>({
+    active: false,
+    chunks: 0,
+    sampleRate: 0,
+    level: 0,
+    last: null,
+  });
 
   const refNote = ref ? noteAt(ref, pos) : null;
 
@@ -78,8 +88,13 @@ export default function App() {
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
     if (captureRef.current) return captureRef.current;
     const capture = new MicCapture((chunk) => {
+      chunksRef.current += 1;
+      const s = chunk.samples;
+      let e = 0;
+      for (let i = 0; i < s.length; i++) e += s[i] * s[i];
+      levelRef.current = Math.sqrt(e / s.length);
       const cap = captureRef.current;
-      const pt = liveRef.current?.processChunk(chunk.t, chunk.samples);
+      const pt = liveRef.current?.processChunk(chunk.t, s);
       if (!cap || !pt) return;
       // Convert the point's mic-clock time to song position.
       const clock = clockRef.current;
@@ -107,6 +122,13 @@ export default function App() {
         return;
       }
       setPos(t);
+      setDiag({
+        active: true,
+        chunks: chunksRef.current,
+        sampleRate: cap.sampleRate,
+        level: levelRef.current,
+        last: liveRef.current?.last ?? null,
+      });
       const pts = pointsRef.current;
       while (pts.length && pts[0].t < t - PRUNE_PAST) pts.shift();
       rafRef.current = requestAnimationFrame(loop);
@@ -135,6 +157,7 @@ export default function App() {
     cancelCountdown();
     cancelAnimationFrame(rafRef.current);
     setPlaying(false);
+    setDiag((d) => ({ ...d, active: false }));
   }, [cancelCountdown]);
 
   const restart = useCallback(() => {
@@ -223,6 +246,7 @@ export default function App() {
         countdown={countdown}
       />
       <Readout refNote={refNote} latest={latest} now={pos} />
+      <Diagnostics d={diag} />
     </div>
   );
 }

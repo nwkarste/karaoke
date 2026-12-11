@@ -169,3 +169,14 @@ button.primary:hover:not(:disabled) {
 .readout .value.muted {
   color: #8b95a5;
 }
+
+.diag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #6b7686;
+  padding: 4px 2px;
+}
+
+.diag.muted {
+  color: #4b5563;
+}
