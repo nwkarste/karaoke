@@ -234,8 +234,9 @@ class YouTubeExtractor:
 
     def _process(self, job: ExtractJob) -> None:
         # Lazy imports avoid a circular import with server.py.
-        from .extract import extract, load_track
+        from .extract import extract
         from .server import connect, upsert_song
+        from .tracking import load_track
 
         job.status = "processing"
         mp3_path: str | None = None

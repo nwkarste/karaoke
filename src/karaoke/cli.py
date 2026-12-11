@@ -40,8 +40,9 @@ def _generate_lyrics(song: Path) -> list[dict] | None:
 
 
 def _cmd_extract(args: argparse.Namespace) -> int:
-    from .extract import extract, load_track
+    from .extract import extract
     from .plot import plot_reference
+    from .tracking import load_track
 
     song = Path(args.song)
     if not song.exists():

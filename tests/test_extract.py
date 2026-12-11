@@ -1,4 +1,4 @@
-"""Tests for karaoke.extract.load_track (MP3 preference with WAV fallback)."""
+"""Tests for karaoke.tracking.load_track (MP3 preference with WAV fallback)."""
 from __future__ import annotations
 
 import sys
@@ -7,11 +7,10 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from karaoke.extract import load_track
+from karaoke.tracking import load_track
 
-# `karaoke.extract` is shadowed by the `extract()` function in __init__, so
-# grab the real module from sys.modules to patch _encode_mp3 on it.
-extract_mod = sys.modules["karaoke.extract"]
+# Patch `karaoke.tracking.encode_mp3` (loaded lazily into the tracker).
+track_mod = sys.modules["karaoke.tracking"]
 
 
 def _make_wav(path: Path) -> None:
@@ -38,7 +37,7 @@ def test_load_track_prefers_mp3(monkeypatch, tmp_path):
         mp3_path.write_bytes(wav_path.read_bytes())
         return True
 
-    monkeypatch.setattr(extract_mod, "_encode_mp3", fake_encode)
+    monkeypatch.setattr(track_mod, "encode_mp3", fake_encode)
     result = load_track(wav)
     assert result is not None
     data, fmt = result
@@ -53,7 +52,7 @@ def test_load_track_falls_back_to_wav(monkeypatch, tmp_path):
     """Without a working encoder, load_track returns the raw WAV bytes."""
     wav = tmp_path / "test.wav"
     _make_wav(wav)
-    monkeypatch.setattr(extract_mod, "_encode_mp3", lambda *a, **k: False)
+    monkeypatch.setattr(track_mod, "encode_mp3", lambda *a, **k: False)
     result = load_track(wav)
     assert result is not None
     data, fmt = result
