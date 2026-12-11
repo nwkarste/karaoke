@@ -18,18 +18,18 @@ const E4 = 329.63;
 const G4 = 392.0;
 const A4 = 440.0;
 
-// scoreToStars: noraebang-style 0-5 star rating.
+// scoreToStars: noraebang-style 0-5 star rating (forgiving thresholds).
 check(scoreToStars(100) === 5, 'stars: 100 -> 5');
-check(scoreToStars(90) === 5, 'stars: 90 -> 5');
-check(scoreToStars(89) === 4, 'stars: 89 -> 4');
-check(scoreToStars(80) === 4, 'stars: 80 -> 4');
-check(scoreToStars(70) === 3, 'stars: 70 -> 3');
-check(scoreToStars(65) === 3, 'stars: 65 -> 3');
-check(scoreToStars(64) === 2, 'stars: 64 -> 2');
-check(scoreToStars(45) === 2, 'stars: 45 -> 2');
-check(scoreToStars(44) === 1, 'stars: 44 -> 1');
-check(scoreToStars(25) === 1, 'stars: 25 -> 1');
-check(scoreToStars(24) === 0, 'stars: 24 -> 0');
+check(scoreToStars(85) === 5, 'stars: 85 -> 5');
+check(scoreToStars(84) === 4, 'stars: 84 -> 4');
+check(scoreToStars(72) === 4, 'stars: 72 -> 4');
+check(scoreToStars(71) === 3, 'stars: 71 -> 3');
+check(scoreToStars(58) === 3, 'stars: 58 -> 3');
+check(scoreToStars(57) === 2, 'stars: 57 -> 2');
+check(scoreToStars(40) === 2, 'stars: 40 -> 2');
+check(scoreToStars(39) === 1, 'stars: 39 -> 1');
+check(scoreToStars(22) === 1, 'stars: 22 -> 1');
+check(scoreToStars(21) === 0, 'stars: 21 -> 0');
 check(scoreToStars(0) === 0, 'stars: 0 -> 0');
 
 /** Build a minimal reference from a list of [start, end, f0] notes. */

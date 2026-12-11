@@ -15,11 +15,11 @@ import { noteAt, type Reference } from './reference';
  * Map a 0-100 score to a 0-5 star rating (noraebang-style end screen).
  */
 export function scoreToStars(score: number): number {
-  if (score >= 90) return 5;
-  if (score >= 80) return 4;
-  if (score >= 65) return 3;
-  if (score >= 45) return 2;
-  if (score >= 25) return 1;
+  if (score >= 85) return 5;
+  if (score >= 72) return 4;
+  if (score >= 58) return 3;
+  if (score >= 40) return 2;
+  if (score >= 22) return 1;
   return 0;
 }
 
@@ -45,7 +45,7 @@ export interface ScoreParams {
   pointSpan: number;
   /** A note counts as "sung" if >= this fraction of its duration is covered. */
   minNoteCoverage: number;
-  /** Points deducted per cent of mean deviation (200¢ -> 0 at 0.5). */
+  /** Points deducted per cent of mean deviation (250¢ -> 0 at 0.4). */
   pointsPerCent: number;
   /** Relative weight of timing (coverage) in the overall score (0-1). */
   coverageWeight: number;
@@ -61,7 +61,7 @@ export interface ScoreParams {
 export const DEFAULT_SCORE: ScoreParams = {
   pointSpan: 0.05,
   minNoteCoverage: 0.4,
-  pointsPerCent: 0.5,
+  pointsPerCent: 0.4,
   coverageWeight: 0.5,
   octaveInsensitive: true,
 };
