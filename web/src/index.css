@@ -630,6 +630,18 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
+.offset input[type='range'] {
+  width: 120px;
+  accent-color: #2dd4bf;
+  cursor: pointer;
+}
+
+.vol-val {
+  min-width: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .editbar {
   display: flex;
   align-items: center;

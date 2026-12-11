@@ -22,6 +22,8 @@ interface Props {
   error: string | null;
   offset: number;
   onOffset: (n: number) => void;
+  volume: number;
+  onVolume: (v: number) => void;
   serverUrl: string;
   onServerUrl: (s: string) => void;
   onLoadSongs: () => void;
@@ -74,6 +76,8 @@ export function Controls({
   error,
   offset,
   onOffset,
+  volume,
+  onVolume,
   serverUrl,
   onServerUrl,
   onLoadSongs,
@@ -169,6 +173,18 @@ export function Controls({
             onChange={(e) => onOffset(parseFloat(e.target.value) || 0)}
           />
           s
+        </label>
+        <label className="offset">
+          Vol
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => onVolume(parseFloat(e.target.value))}
+          />
+          <span className="vol-val">{Math.round(volume * 100)}%</span>
         </label>
         {serverSongId !== null && (
           <span className="track-status">

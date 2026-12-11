@@ -19,6 +19,14 @@ export class AudioTrack {
   /** Fires if the track fails to load. */
   onError: ((msg: string) => void) | null = null;
 
+  /** Backing-track volume, 0..1 (maps to the <audio> element). */
+  get volume(): number {
+    return this.el.volume;
+  }
+  set volume(v: number) {
+    this.el.volume = v;
+  }
+
   private el: HTMLAudioElement;
   private blobUrl: string | null = null;
   private readyResolvers: Array<{

@@ -87,6 +87,16 @@ export default function App() {
   const [showDiag, setShowDiag] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
   const [offset, setOffset] = useState(0); // t_song = t_track + offset
+  // Backing-track volume (0..1), remembered across sessions.
+  const [volume, setVolume] = useState(() => {
+    try {
+      const stored = localStorage.getItem('karaoke.volume');
+      if (stored !== null) return Math.min(1, Math.max(0, parseFloat(stored) || 1));
+    } catch {
+      /* ignore */
+    }
+    return 1;
+  });
   const [serverUrl, setServerUrl] = useState(() => {
     try {
       const stored = localStorage.getItem('karaoke.serverUrl');
@@ -304,6 +314,17 @@ export default function App() {
       trackRef.current = null;
     };
   }, []);
+
+  // Apply the backing-track volume to the (single) track and remember it.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (track) track.volume = volume;
+    try {
+      localStorage.setItem('karaoke.volume', String(volume));
+    } catch {
+      /* ignore */
+    }
+  }, [volume]);
 
   // Load (or clear) the backing track for a song, resolving once it's ready.
   // Awaiting this (in loadSongAsync) is what lets the first Play start audio
@@ -1157,6 +1178,8 @@ export default function App() {
         error={error}
         offset={offset}
         onOffset={setOffset}
+        volume={volume}
+        onVolume={setVolume}
         serverUrl={serverUrl}
         onServerUrl={handleServerUrl}
         onLoadSongs={loadSongs}
