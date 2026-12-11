@@ -280,7 +280,13 @@ export default function App() {
       createSong(serverUrl, { title, artist, reference: ref })
         .then((song) => {
           setServerSong(song);
-          setSongs((list) => [...list, song]);
+          // POST is idempotent by title+artist: the returned song may already
+          // be in the list, so replace it in place rather than appending.
+          setSongs((list) =>
+            list.some((s) => s.id === song.id)
+              ? list.map((s) => (s.id === song.id ? song : s))
+              : [...list, song],
+          );
           setError(null);
           void loadTrackFor(song);
         })

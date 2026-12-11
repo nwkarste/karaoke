@@ -457,32 +457,18 @@ def create_app(db_path: str | Path) -> FastAPI:
     def create_reference(
         payload: SongPayload, db: sqlite3.Connection = Depends(get_db)
     ):
-        now = now_iso()
-        slug = unique_slug(db, payload.artist, payload.title)
-        duration = _duration_of(payload.reference)
-        lyrics_json = (
-            json.dumps(payload.lyrics) if payload.lyrics is not None else None
+        # Idempotent by title+artist (same contract as `karaoke extract --db`
+        # and the YouTube job path): re-POSTing an existing title+artist
+        # updates the existing row instead of creating a duplicate.
+        return upsert_song(
+            db,
+            title=payload.title,
+            artist=payload.artist,
+            reference=payload.reference,
+            track=_decode_track(payload.track),
+            track_format=payload.track_format,
+            lyrics=payload.lyrics,
         )
-        db.execute(
-            'INSERT INTO "references" '
-            "(slug, title, artist, duration, created_at, updated_at, data, "
-            "track, track_format, lyrics) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                slug,
-                payload.title,
-                payload.artist,
-                duration,
-                now,
-                now,
-                json.dumps(payload.reference),
-                _decode_track(payload.track),
-                payload.track_format,
-                lyrics_json,
-            ),
-        )
-        db.commit()
-        return _row_to_song(fetch(db, slug), with_reference=True)
 
     @app.put("/api/references/{ref_id}")
     def update_reference(

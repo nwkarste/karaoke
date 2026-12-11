@@ -212,6 +212,9 @@ def test_slug_alias_crud(tmp_path):
 
 
 def test_slug_collision_via_api(tmp_path):
+    # POST is idempotent by title+artist (same contract as `karaoke extract
+    # --db`): re-POSTing the same title+artist updates in place rather than
+    # creating duplicate rows with de-duplicated slugs.
     client = _client(tmp_path)
     for _ in range(3):
         r = client.post(
@@ -224,15 +227,9 @@ def test_slug_collision_via_api(tmp_path):
         )
         assert r.status_code == 201, r.text
     songs = client.get("/api/references").json()
-    slugs = sorted(s["slug"] for s in songs)
-    assert slugs == [
-        "same-artist-same-song",
-        "same-artist-same-song-2",
-        "same-artist-same-song-3",
-    ]
-    # The integer primary keys are stable and stringified in the API.
-    ids = sorted(s["id"] for s in songs)
-    assert ids == ["1", "2", "3"]
+    assert [s["slug"] for s in songs] == ["same-artist-same-song"]
+    # The row is updated in place: one stable integer id, stringified in the API.
+    assert [s["id"] for s in songs] == ["1"]
 
 
 def test_validation_rejects_empty_title(tmp_path):
