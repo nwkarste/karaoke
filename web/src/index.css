@@ -103,6 +103,29 @@ button.primary:hover:not(:disabled) {
   background: #0d8a80;
 }
 
+/* Unsaved-changes indicator on the Save reference button. */
+button.primary.dirty {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px #f59e0b55;
+}
+
+.dirty-badge {
+  color: #fbbf24;
+  margin-left: 6px;
+  font-size: 0.8em;
+  animation: dirty-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dirty-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .strip-wrap {
   position: relative;
 }

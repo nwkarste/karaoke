@@ -138,6 +138,14 @@ export default function App() {
   const [editArtist, setEditArtist] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
   const [lockAxis, setLockAxis] = useState<'none' | 'time' | 'pitch'>('none');
+  // The edit state at the start of this editing session; used to detect
+  // unsaved changes (isDirty) without wrapping every edit callback.
+  const editBaselineRef = useRef<{
+    notes: RefNote[];
+    lyrics: LyricLine[];
+    title: string;
+    artist: string;
+  } | null>(null);
   const [past, setPast] = useState<RefNote[][]>([]);
   const [future, setFuture] = useState<RefNote[][]>([]);
   const [sessionCode, setSessionCode] = useState<string | null>(null);
@@ -223,6 +231,20 @@ export default function App() {
     () => (editing ? editableLyrics ?? [] : lyrics ?? []),
     [editing, editableLyrics, lyrics],
   );
+
+  // True while the current edit session has unsaved changes (notes, lyrics,
+  // title, or artist differ from the baseline captured in startEditing).
+  const isDirty = useMemo(() => {
+    if (!editing) return false;
+    const base = editBaselineRef.current;
+    if (!base) return false;
+    return (
+      JSON.stringify(editableNotes ?? []) !== JSON.stringify(base.notes) ||
+      JSON.stringify(editableLyrics ?? []) !== JSON.stringify(base.lyrics) ||
+      editTitle !== base.title ||
+      editArtist !== base.artist
+    );
+  }, [editing, editableNotes, editableLyrics, editTitle, editArtist]);
 
   // Index of the lyric line covering the current position (-1 if none).
   // Used to highlight the current line and to auto-scroll.
@@ -536,11 +558,19 @@ export default function App() {
     setPast([]);
     setFuture([]);
     inGestureRef.current = false;
+    // Baseline for unsaved-change detection: the state we just seeded.
+    editBaselineRef.current = {
+      notes: ref.notes,
+      lyrics: lyrics ?? [],
+      title: serverSong?.title ?? effRef.source.replace(/\.\w+$/, ''),
+      artist: serverSong?.artist ?? '',
+    };
     setEditing(true);
   }, [effRef, ref, serverSong, lyrics]);
 
   const stopEditing = useCallback(() => {
     setEditing(false);
+    editBaselineRef.current = null;
     setEditableNotes(null);
     setEditableLyrics(null);
     setSelectedLyrics([]);
@@ -1346,6 +1376,7 @@ export default function App() {
           onAdd={addNote}
           onSave={saveReference}
           onDone={stopEditing}
+          dirty={isDirty}
           title={editTitle}
           artist={editArtist}
           onTitleChange={setEditTitle}

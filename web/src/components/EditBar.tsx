@@ -9,6 +9,8 @@ interface Props {
   onAdd: () => void;
   onSave: () => void;
   onDone: () => void;
+  /** True while there are unsaved changes; shows a badge on Save reference. */
+  dirty: boolean;
   title: string;
   artist: string;
   onTitleChange: (v: string) => void;
@@ -27,6 +29,7 @@ export function EditBar({
   onAdd,
   onSave,
   onDone,
+  dirty,
   title,
   artist,
   onTitleChange,
@@ -64,8 +67,12 @@ export function EditBar({
       >
         ↷ Redo
       </button>
-      <button onClick={onSave} className="primary">
-        💾 Save reference
+      <button
+        onClick={onSave}
+        className={'primary' + (dirty ? ' dirty' : '')}
+        title={dirty ? 'You have unsaved changes' : 'Save the reference'}
+      >
+        💾 Save reference{dirty && <span className="dirty-badge">●</span>}
       </button>
       <button onClick={onDone} className="primary">
         ✓ Done editing
