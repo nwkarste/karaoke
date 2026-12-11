@@ -1142,19 +1142,22 @@ export default function App() {
         onStartEditing={startEditing}
         onStopEditing={stopEditing}
       />
-      <PitchStrip
-        ref={activeRef}
-        points={pointsRef.current}
-        now={pos}
-        running={playing}
-        countdown={countdown}
-        editing={editing}
-        selected={selected}
-        lockAxis={lockAxis}
-        onSelectionChange={handleSelectionChange}
-        onNotesChange={handleNotesChange}
-        onGestureEnd={handleGestureEnd}
-      />
+      <div className="strip-score-wrap">
+        <PitchStrip
+          ref={activeRef}
+          points={pointsRef.current}
+          now={pos}
+          running={playing}
+          countdown={countdown}
+          editing={editing}
+          selected={selected}
+          lockAxis={lockAxis}
+          onSelectionChange={handleSelectionChange}
+          onNotesChange={handleNotesChange}
+          onGestureEnd={handleGestureEnd}
+        />
+        <Score score={score} finished={finished} upNext={upNextTitle} />
+      </div>
       {/* Timestamped lyrics — editable in edit mode, read-only otherwise */}
       {editing ? (
         <div className="lyrics-edit">
@@ -1244,7 +1247,6 @@ export default function App() {
         />
       )}
       <Readout refNote={refNote} latest={latest} now={pos} />
-      <Score score={score} finished={finished} upNext={upNextTitle} />
       {showDiag && <Diagnostics d={diag} />}
       <div className="yt-add">
         <input
