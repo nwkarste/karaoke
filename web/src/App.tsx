@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
+import { EditBar } from './components/EditBar';
 import { PitchStrip } from './components/PitchStrip';
 import { Readout } from './components/Readout';
 import { Score } from './components/Score';
@@ -8,12 +9,16 @@ import { MicCapture } from './audio/mic';
 import type { PitchPoint } from './live';
 import { LivePitch } from './live';
 import {
+  buildReference,
   demoReference,
   loadReferenceFile,
+  midiToHz,
+  midiToName,
   noteAt,
   ReferenceError,
   transposeRef,
   type Reference,
+  type RefNote,
 } from './reference';
 import { computeScore, type ScoreBreakdown } from './score';
 import {
@@ -44,6 +49,9 @@ export default function App() {
   const [videoUrl, setVideoUrl] = useState('');
   const [media, setMedia] = useState<MediaSpec | null>(null);
   const [offset, setOffset] = useState(0); // t_song = t_video + offset
+  const [editing, setEditing] = useState(false);
+  const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
 
   const pointsRef = useRef<PitchPoint[]>([]);
   const scorePointsRef = useRef<PitchPoint[]>([]); // never pruned; for scoring
@@ -81,12 +89,29 @@ export default function App() {
     [ref, transpose],
   );
 
-  const refNote = effRef ? noteAt(effRef, pos) : null;
+  // While editing, the note bar is a local copy (editableNotes) and the
+  // reference shown/scored is rebuilt from it (frames regenerated).
+  const editRef = useMemo(
+    () =>
+      editableNotes && effRef
+        ? buildReference(
+            effRef.source,
+            effRef.sampleRate,
+            effRef.duration,
+            effRef.frames.hop,
+            editableNotes,
+          )
+        : null,
+    [editableNotes, effRef],
+  );
+  const activeRef = editing && editRef ? editRef : effRef;
+
+  const refNote = activeRef ? noteAt(activeRef, pos) : null;
 
   useEffect(() => {
-    durRef.current = effRef?.duration ?? 0;
-    effRefRef.current = effRef;
-  }, [effRef]);
+    durRef.current = activeRef?.duration ?? 0;
+    effRefRef.current = activeRef;
+  }, [activeRef]);
 
   useEffect(() => {
     offsetRef.current = offset;
@@ -168,6 +193,9 @@ export default function App() {
       scorePointsRef.current = [];
       setScore(null);
       setFinished(false);
+      setEditing(false);
+      setEditableNotes(null);
+      setSelected(null);
       setError(null);
     },
     [cancelCountdown],
@@ -193,6 +221,66 @@ export default function App() {
       setError('That does not look like a YouTube URL or playlist');
     }
   }, [videoUrl]);
+
+  // --- Edit mode: locally edit the note bar, then re-export the reference ---
+  const startEditing = useCallback(() => {
+    if (!effRef) return;
+    setEditableNotes(effRef.notes.map((n) => ({ ...n })));
+    setSelected(null);
+    setEditing(true);
+  }, [effRef]);
+
+  const stopEditing = useCallback(() => {
+    setEditing(false);
+    setEditableNotes(null);
+    setSelected(null);
+  }, []);
+
+  const handleNotesChange = useCallback((notes: RefNote[]) => {
+    setEditableNotes(notes);
+  }, []);
+
+  const addNote = useCallback(() => {
+    if (!editableNotes || !effRef) return;
+    const midi = 60; // C4 default
+    const start = Math.max(0, Math.min(pos, effRef.duration - 0.05));
+    const note: RefNote = {
+      i: editableNotes.length,
+      start,
+      end: Math.min(effRef.duration, start + 0.5),
+      f0: midiToHz(midi),
+      midi,
+      name: midiToName(midi),
+    };
+    setEditableNotes([...editableNotes, note]);
+    setSelected(editableNotes.length);
+  }, [editableNotes, effRef, pos]);
+
+  const deleteNote = useCallback(() => {
+    if (!editableNotes || selected === null) return;
+    setEditableNotes(editableNotes.filter((_, i) => i !== selected));
+    setSelected(null);
+  }, [editableNotes, selected]);
+
+  const saveReference = useCallback(() => {
+    if (!editableNotes || !effRef) return;
+    const out = buildReference(
+      effRef.source,
+      effRef.sampleRate,
+      effRef.duration,
+      effRef.frames.hop,
+      editableNotes,
+    );
+    const blob = new Blob([JSON.stringify(out, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${effRef.source.replace(/\.\w+$/, '')}.ref.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [editableNotes, effRef]);
 
   // Open the mic once; reuse it across play/pause so restart is instant.
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
@@ -388,7 +476,7 @@ export default function App() {
         </p>
       </header>
       <Controls
-        ref={effRef}
+        ref={activeRef}
         playing={playing}
         countdown={countdown}
         pos={pos}
@@ -411,13 +499,34 @@ export default function App() {
         onOffset={setOffset}
       />
       <div ref={playerHostRef} className="video" />
+      <div className="edit-toggle">
+        {editing ? (
+          <button onClick={stopEditing}>✓ Done editing</button>
+        ) : (
+          <button onClick={startEditing} disabled={!effRef}>
+            ✎ Edit notes
+          </button>
+        )}
+      </div>
       <PitchStrip
-        ref={effRef}
+        ref={activeRef}
         points={pointsRef.current}
         now={pos}
         running={playing}
         countdown={countdown}
+        editing={editing}
+        selected={selected}
+        onSelect={setSelected}
+        onNotesChange={handleNotesChange}
       />
+      {editing && (
+        <EditBar
+          hasSelection={selected !== null}
+          onDelete={deleteNote}
+          onAdd={addNote}
+          onSave={saveReference}
+        />
+      )}
       <Readout refNote={refNote} latest={latest} now={pos} />
       <Score score={score} finished={finished} />
       {showDiag && <Diagnostics d={diag} />}

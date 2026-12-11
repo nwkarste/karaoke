@@ -330,3 +330,20 @@ button.primary:hover:not(:disabled) {
   padding: 6px 8px;
   font-size: 14px;
 }
+
+.edit-toggle {
+  display: flex;
+  gap: 8px;
+}
+
+.editbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.editbar-hint {
+  font-size: 12px;
+  color: #8b95a5;
+}

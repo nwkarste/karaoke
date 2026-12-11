@@ -1,5 +1,13 @@
-// Node-runnable tests for reference key transposition: `npm test` in web/.
-import { demoReference, transposeRef, midiToName } from './reference';
+// Node-runnable tests for reference helpers: `npm test` in web/.
+import {
+  buildReference,
+  demoReference,
+  midiToName,
+  notesToFrames,
+  renumberNotes,
+  transposeRef,
+  type RefNote,
+} from './reference';
 
 let failures = 0;
 function check(cond: boolean, msg: string): void {
@@ -48,6 +56,53 @@ const base = demoReference();
     `octave up f0 doubled (${n0.f0} -> ${m0.f0.toFixed(2)})`,
   );
   check(m0.midi === n0.midi + 12, `octave up midi +12 (${n0.midi} -> ${m0.midi})`);
+}
+
+// renumberNotes: assigns 0..n-1 in array order.
+{
+  const notes: RefNote[] = [
+    { i: 9, start: 0, end: 1, f0: 261.63, midi: 60, name: 'C4' },
+    { i: 4, start: 1, end: 2, f0: 329.63, midi: 64, name: 'E4' },
+    { i: 1, start: 2, end: 3, f0: 392.0, midi: 67, name: 'G4' },
+  ];
+  const r = renumberNotes(notes);
+  check(
+    r[0].i === 0 && r[1].i === 1 && r[2].i === 2,
+    `renumberNotes assigns 0..n-1 (${r.map((n) => n.i).join(',')})`,
+  );
+  check(r[0].start === 0 && r[2].end === 3, 'renumberNotes preserves note data');
+}
+
+// notesToFrames: fills f0/voice across each note span, zero elsewhere.
+{
+  const notes: RefNote[] = [
+    { i: 0, start: 0.0, end: 1.0, f0: 261.63, midi: 60, name: 'C4' },
+    { i: 1, start: 1.0, end: 2.0, f0: 329.63, midi: 64, name: 'E4' },
+  ];
+  const { f0, voice } = notesToFrames(notes, 0.1, 2.0);
+  check(f0.length === 20, `notesToFrames frame count (${f0.length})`);
+  check(f0[0] === 261.63 && f0[9] === 261.63, 'notesToFrames note 1 f0');
+  check(f0[10] === 329.63 && f0[19] === 329.63, 'notesToFrames note 2 f0');
+  check(voice[0] === 1 && voice[19] === 1, 'notesToFrames voice filled');
+}
+
+// buildReference: sorts, renumbers, regenerates frames; self-consistent.
+{
+  const notes: RefNote[] = [
+    { i: 5, start: 1.0, end: 2.0, f0: 329.63, midi: 64, name: 'E4' },
+    { i: 2, start: 0.0, end: 1.0, f0: 261.63, midi: 60, name: 'C4' },
+  ];
+  const r = buildReference('test', 44100, 2.0, 0.1, notes);
+  check(
+    r.notes[0].start === 0 && r.notes[1].start === 1,
+    'buildReference sorts by start',
+  );
+  check(r.notes[0].i === 0 && r.notes[1].i === 1, 'buildReference renumbers');
+  check(
+    r.frames.f0.length === Math.round(2.0 / 0.1),
+    `buildReference frame count (${r.frames.f0.length})`,
+  );
+  check(r.frames.f0[0] === 261.63, 'buildReference regenerates frames');
 }
 
 if (failures > 0) {

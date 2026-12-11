@@ -40,6 +40,10 @@ export function hzToMidi(hz: number): number {
   return Math.round(hzToMidiFloat(hz));
 }
 
+export function midiToHz(midi: number): number {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
 /** Parse + validate an untrusted reference.json payload. */
 export function validateReference(d: unknown): Reference {
   if (typeof d !== 'object' || d === null) throw new ReferenceError('not an object');
@@ -108,6 +112,58 @@ export function transposeRef(ref: Reference, semis: number): Reference {
   });
   const f0 = ref.frames.f0.map((f) => (f > 0 ? f * factor : 0));
   return { ...ref, notes, frames: { ...ref.frames, f0 } };
+}
+
+/** Reassign each note's index to 0..n-1 (in array order). */
+export function renumberNotes(notes: RefNote[]): RefNote[] {
+  return notes.map((n, i) => ({ ...n, i }));
+}
+
+/**
+ * Regenerate the per-frame f0/voice tracks from a list of notes (flat per
+ * note). Used after editing so the reference stays self-consistent.
+ */
+export function notesToFrames(
+  notes: RefNote[],
+  hop: number,
+  duration: number,
+): { f0: number[]; voice: number[] } {
+  const n = Math.max(1, Math.round(duration / hop));
+  const f0 = new Array<number>(n).fill(0);
+  const voice = new Array<number>(n).fill(0);
+  for (const note of notes) {
+    const a = Math.max(0, Math.round(note.start / hop));
+    const b = Math.min(n, Math.round(note.end / hop));
+    for (let i = a; i < b; i++) {
+      f0[i] = note.f0;
+      voice[i] = 1;
+    }
+  }
+  return { f0, voice };
+}
+
+/**
+ * Build a complete Reference from a list of notes plus container metadata.
+ * Notes are sorted by start, renumbered, and the frames are regenerated from
+ * them, so the result is self-consistent.
+ */
+export function buildReference(
+  source: string,
+  sampleRate: number,
+  duration: number,
+  hop: number,
+  notes: RefNote[],
+): Reference {
+  const sorted = notes.slice().sort((a, b) => a.start - b.start);
+  const frames = notesToFrames(sorted, hop, duration);
+  return {
+    version: 1,
+    source,
+    sampleRate,
+    frames: { hop, f0: frames.f0, voice: frames.voice },
+    notes: renumberNotes(sorted),
+    duration,
+  };
 }
 
 /** The note sounding at time t (notes are sorted, non-overlapping). */
