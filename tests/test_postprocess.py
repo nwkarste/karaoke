@@ -1,7 +1,7 @@
 """Tests for f0 post-processing (numpy only, no torch)."""
 import numpy as np
 
-from karaoke.postprocess import fix_octaves, gate_voicing, median_filter
+from karaoke.postprocess import fill_gaps, fix_octaves, gate_voicing, median_filter
 
 
 def test_gate_voicing():
@@ -43,3 +43,37 @@ def test_fix_octaves_leaves_correct_run_alone():
 
 def test_fix_octaves_empty():
     assert fix_octaves(np.zeros(10)).tolist() == [0.0] * 10
+
+
+def test_fill_gaps_bridges_short_gap_same_pitch():
+    # 10 frames A3, 50 ms gap, 10 frames A3 -> gap interpolated.
+    f0 = np.array([219.0] * 10 + [0.0] * 5 + [219.0] * 10)
+    voice = np.array([0.9] * 10 + [0.0] * 5 + [0.9] * 10)
+    out_f0, out_voice = fill_gaps(f0, voice, hop=0.01)
+    assert (out_f0 > 0).all()
+    assert abs(out_f0[12] - 219.0) < 2.0
+    assert (out_voice[10:15] == 0.5).all()
+
+
+def test_fill_gaps_leaves_long_gap():
+    # 500 ms gap is a real pause -> untouched.
+    f0 = np.array([219.0] * 10 + [0.0] * 50 + [219.0] * 10)
+    voice = np.array([0.9] * 10 + [0.0] * 50 + [0.9] * 10)
+    out_f0, _ = fill_gaps(f0, voice, hop=0.01, max_gap_s=0.25)
+    assert (out_f0[10:60] == 0).all()
+
+
+def test_fill_gaps_leaves_pitch_discontinuity():
+    # C4 -> E4 across a short gap is a real note change -> untouched.
+    f0 = np.array([262.0] * 10 + [0.0] * 5 + [330.0] * 10)
+    voice = np.array([0.9] * 10 + [0.0] * 5 + [0.9] * 10)
+    out_f0, _ = fill_gaps(f0, voice, hop=0.01)
+    assert (out_f0[10:15] == 0).all()
+
+
+def test_fill_gaps_leaves_track_edges():
+    # A gap at the very start of the track has no left boundary -> untouched.
+    f0 = np.array([0.0] * 5 + [219.0] * 10)
+    voice = np.array([0.0] * 5 + [0.9] * 10)
+    out_f0, _ = fill_gaps(f0, voice, hop=0.01)
+    assert (out_f0[0:5] == 0).all()

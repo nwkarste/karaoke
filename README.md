@@ -40,7 +40,9 @@ karaoke extract song.mp3 --vocals-out vocals.wav
 
 Options:
 
-- `--model {tiny,small,medium,large,full}` — CREPE model capacity (default `small`)
+- `--model {tiny,small,medium,large,full}` — CREPE model capacity (default `full`).
+  `full` tracks quiet/noisy vocal stems far better (recommended); `small`
+  is faster for a quick/rough reference.
 - `--voicing 0.5` — voicing probability threshold
 - `--plot [PATH]` — save a pitch-curve PNG preview
 

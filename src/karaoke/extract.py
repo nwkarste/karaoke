@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from .notes import segment_notes
-from .postprocess import fix_octaves, gate_voicing, median_filter
+from .postprocess import fill_gaps, fix_octaves, gate_voicing, median_filter
 from .refio import Reference
 
 Progress = Callable[[str], None]
@@ -20,7 +20,7 @@ def _noop(msg: str) -> None:
 def extract(
     path: str | Path,
     *,
-    model: str = "small",
+    model: str = "full",
     voicing_threshold: float = 0.5,
     separate: bool = True,
     save_vocals: str | Path | None = None,
@@ -33,8 +33,10 @@ def extract(
 
     Args:
         path: input song (mp3/wav/flac/...).
-        model: CREPE model capacity — "tiny", "small" (default), "medium",
-            "large", or "full".
+        model: CREPE model capacity — "full" (default, most accurate),
+            "large", "medium", "small" (fastest), or "tiny". Use "small" for a
+            quick/rough reference; "full" tracks quiet/noisy vocal stems far
+            better, which matters for karaoke scoring.
         voicing_threshold: voicing probability below which frames are
             treated as unvoiced.
         separate: run Demucs vocal separation (disable for a-cappella).
@@ -79,6 +81,7 @@ def extract(
 
     # 4. post-processing
     f0, voice = gate_voicing(f0, voice, voicing_threshold)
+    f0, voice = fill_gaps(f0, voice, hop)
     f0 = median_filter(f0, k=5)
     f0 = fix_octaves(f0)
 

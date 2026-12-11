@@ -61,8 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ex.add_argument(
         "--model",
         choices=["tiny", "small", "medium", "large", "full"],
-        default="small",
-        help="CREPE model capacity (default: small)",
+        default="full",
+        help="CREPE model capacity (default: full; use small for speed)",
     )
     ex.add_argument(
         "--no-separate",

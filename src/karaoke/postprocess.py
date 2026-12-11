@@ -43,6 +43,50 @@ def median_filter(f0: np.ndarray, k: int = 5) -> np.ndarray:
     return out
 
 
+def fill_gaps(
+    f0: np.ndarray,
+    voice: np.ndarray,
+    hop: float,
+    max_gap_s: float = 0.25,
+    max_cents: float = 50.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Interpolate f0 across short unvoiced gaps.
+
+    A sustained sung note is often broken into fragments because the pitch
+    tracker loses confidence on brief unvoiced moments (consonants, breaths,
+    a quiet/noisy vocal stem). For each maximal unvoiced gap shorter than
+    `max_gap_s` whose bounding voiced frames are within `max_cents` of each
+    other, interpolate f0 (in cents, i.e. log-linear) across the gap and mark
+    it voiced. Longer gaps (real pauses) and pitch-discontinuous gaps (real
+    note changes) are left untouched.
+
+    Returns:
+        (f0, voice) with the gaps filled.
+    """
+    f0 = f0.copy()
+    voice = voice.copy()
+    n = len(f0)
+    if n == 0:
+        return f0, voice
+    max_gap = max(1, int(round(max_gap_s / hop)))
+    unvoiced = f0 <= 0
+    for s, e in _runs(unvoiced):
+        if e - s > max_gap:
+            continue  # real pause
+        left, right = s - 1, e
+        if left < 0 or right >= n or f0[left] <= 0 or f0[right] <= 0:
+            continue  # gap touches track edge
+        c_left = 1200.0 * np.log2(f0[left] / 440.0)
+        c_right = 1200.0 * np.log2(f0[right] / 440.0)
+        if abs(c_right - c_left) > max_cents:
+            continue  # real pitch change
+        gap = e - s
+        cents = np.linspace(c_left, c_right, gap)
+        f0[s:e] = 440.0 * 2 ** (cents / 1200.0)
+        voice[s:e] = 0.5  # conservative: interpolated, not measured
+    return f0, voice
+
+
 def fix_octaves(f0: np.ndarray) -> np.ndarray:
     """Per-run octave correction.
 
