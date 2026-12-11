@@ -10,6 +10,31 @@ from collections.abc import Sequence
 from pathlib import Path
 
 
+def _generate_lyrics(song: Path) -> list[dict] | None:
+    """Generate timestamped lyrics for `song` (faster-whisper).
+
+    Returns the list of {start, end, text} lines, or None on any failure
+    (lyrics are optional — a failure is not fatal).
+    """
+    from .transcribe import transcribe
+
+    print("generating lyrics (faster-whisper)…")
+    try:
+        lyrics = transcribe(str(song))
+        print(f"lyrics ready ({len(lyrics)} lines)")
+        return lyrics
+    except ImportError as e:
+        print(
+            f"warning: faster-whisper is not installed ({e}). "
+            "Install it with: pip install 'karaoke[extract]'. "
+            "Continuing without lyrics.",
+            file=sys.stderr,
+        )
+    except Exception as e:  # lyrics are optional
+        print(f"warning: lyrics failed: {e}", file=sys.stderr)
+    return None
+
+
 def _cmd_extract(args: argparse.Namespace) -> int:
     from .extract import extract, load_track
     from .plot import plot_reference
@@ -25,6 +50,10 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         fd, instrumental_out = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
 
+    # Optional lyrics (faster-whisper). Generated before extraction so they
+    # can drive the lyrics-aware note gating (same as the web YouTube path).
+    lyrics = _generate_lyrics(song) if args.lyrics else None
+
     try:
         ref = extract(
             song,
@@ -35,6 +64,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             save_instrumental=instrumental_out,
             energy_threshold_frac=args.energy_threshold,
             min_frames=args.min_frames,
+            lyrics=lyrics,
             on_progress=print,
         )
     except ModuleNotFoundError as e:
@@ -81,6 +111,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
                 reference=ref.to_dict(),
                 track=track_bytes,
                 track_format=track_format,
+                lyrics=lyrics,
             )
         finally:
             conn.close()
@@ -279,6 +310,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=3,
         help="minimum note length in frames (default: 3; raise to drop short "
         "blips)",
+    )
+    ex.add_argument(
+        "--lyrics",
+        action="store_true",
+        help="generate timestamped lyrics with faster-whisper and use them "
+        "for lyrics-aware note gating (stricter outside the lyric timings); "
+        "also stores the lyrics when --db is used (same as the web YouTube "
+        "extraction path)",
     )
     ex.add_argument(
         "--plot",
