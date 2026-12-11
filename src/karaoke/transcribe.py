@@ -72,7 +72,12 @@ def transcribe(
     # [0.0, 0.2, ...]). This produces more complete lyrics than temperature=0
     # (which misses lines); the occasional instrumental hallucination is
     # handled by the filters below (placeholder, over-long, no-alnum).
-    segments, _info = model.transcribe(audio, language=language)
+    # word_timestamps=True lets us use the actual word start/end rather than
+    # the segment's reported bounds — Whisper often pads a segment's start to
+    # 0.0 (the instrumental intro), making a short line appear over-long.
+    segments, _info = model.transcribe(
+        audio, language=language, word_timestamps=True
+    )
     lyrics: list[dict[str, Any]] = []
     for seg in segments:
         text = seg.text.strip()
@@ -87,9 +92,18 @@ def transcribe(
         # they don't mark instrumental passages as "sung" for gating.
         if normalized in _INSTRUMENTAL_PLACEHOLDERS:
             continue
+        # Use the actual word bounds when available; Whisper often pads a
+        # segment's start to 0.0 (the intro), making a short line appear
+        # over-long. The word timestamps give the true start/end.
+        if seg.words:
+            start = min(w.start for w in seg.words)
+            end = max(w.end for w in seg.words)
+        else:
+            start = float(seg.start)
+            end = float(seg.end)
         # Skip over-long "lines" — these are instrumental sections Whisper
         # hallucinates a lyric over (a real lyric line is a few seconds).
-        if float(seg.end) - float(seg.start) > MAX_LYRIC_LINE_S:
+        if end - start > MAX_LYRIC_LINE_S:
             continue
-        lyrics.append({"start": float(seg.start), "end": float(seg.end), "text": text})
+        lyrics.append({"start": start, "end": end, "text": text})
     return lyrics

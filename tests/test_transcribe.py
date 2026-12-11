@@ -12,11 +12,21 @@ from karaoke.transcribe import _normalize_lyric, transcribe
 from karaoke.yt_extract import _generate_lyrics
 
 
+class _Word:
+    def __init__(self, start, end, word):
+        self.start = start
+        self.end = end
+        self.word = word
+
+
 class _Seg:
     def __init__(self, start, end, text):
         self.start = start
         self.end = end
         self.text = text
+        # Word timestamps matching the segment's bounds (transcribe() uses
+        # these to get the true start/end rather than the padded segment).
+        self.words = [_Word(start, end, text)] if text.strip() else []
 
 
 def _install_fake_faster_whisper(monkeypatch):
@@ -31,7 +41,7 @@ def _install_fake_faster_whisper(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None, temperature=None):
+        def transcribe(self, path, language=None, temperature=None, **kw):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
@@ -92,7 +102,7 @@ def _install_fake_faster_whisper_with_music(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None, temperature=None):
+        def transcribe(self, path, language=None, temperature=None, **kw):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
@@ -129,7 +139,7 @@ def _install_fake_faster_whisper_with_long_line(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None, temperature=None):
+        def transcribe(self, path, language=None, temperature=None, **kw):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
@@ -158,7 +168,7 @@ def _install_fake_faster_whisper_with_noise(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None, temperature=None):
+        def transcribe(self, path, language=None, temperature=None, **kw):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
