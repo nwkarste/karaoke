@@ -269,6 +269,74 @@ button.primary:hover:not(:disabled) {
   font-weight: 600;
 }
 
+/* Lyrics editor (shown in edit mode) */
+.lyrics-edit {
+  padding: 10px 14px;
+  background: #0d1219;
+  border: 1px solid #232b38;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.lyrics-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lyrics-edit-time {
+  width: 64px;
+  padding: 4px 6px;
+  font-size: 13px;
+  border: 1px solid #333a45;
+  border-radius: 6px;
+  background: #12161c;
+  color: inherit;
+}
+
+.lyrics-edit-text {
+  flex: 1;
+  padding: 4px 8px;
+  font-size: 14px;
+  border: 1px solid #333a45;
+  border-radius: 6px;
+  background: #12161c;
+  color: inherit;
+}
+
+.lyrics-edit-del {
+  padding: 4px 8px;
+  font-size: 13px;
+  border: 1px solid #3a2f2f;
+  border-radius: 6px;
+  background: #2a1515;
+  color: #ff8a8a;
+  cursor: pointer;
+}
+
+.lyrics-edit-del:hover {
+  background: #3a1c1c;
+}
+
+.lyrics-edit-add {
+  align-self: flex-start;
+  padding: 6px 12px;
+  font-size: 13px;
+  border: 1px solid #2f5d54;
+  border-radius: 6px;
+  background: #10312b;
+  color: #6fe0b0;
+  cursor: pointer;
+}
+
+.lyrics-edit-add:hover {
+  background: #164137;
+}
+
 .diag {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;

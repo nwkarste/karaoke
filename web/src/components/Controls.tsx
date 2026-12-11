@@ -131,9 +131,9 @@ export function Controls({
         <button
           onClick={editing ? onStopEditing : onStartEditing}
           disabled={!editing && !ref}
-          title={editing ? 'Stop editing' : 'Edit the note bar'}
+          title={editing ? 'Stop editing' : 'Edit the notes and lyrics'}
         >
-          {editing ? '✓ Done editing' : '✎ Edit notes'}
+          {editing ? '✓ Done editing' : '✎ Edit track'}
         </button>
         <label className="diag-toggle">
           <input

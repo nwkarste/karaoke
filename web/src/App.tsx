@@ -119,6 +119,8 @@ export default function App() {
   const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
+  // A local copy of the lyrics while editing (null when not editing).
+  const [editableLyrics, setEditableLyrics] = useState<LyricLine[] | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
@@ -459,6 +461,8 @@ export default function App() {
   const startEditing = useCallback(() => {
     if (!effRef) return;
     setEditableNotes(effRef.notes.map((n) => ({ ...n })));
+    // A local copy of the lyrics to edit (empty if the song has none).
+    setEditableLyrics(lyrics ? lyrics.map((l) => ({ ...l })) : []);
     setEditTitle(serverSong?.title ?? effRef.source.replace(/\.\w+$/, ''));
     setEditArtist(serverSong?.artist ?? '');
     setSelected([]);
@@ -467,11 +471,12 @@ export default function App() {
     setFuture([]);
     inGestureRef.current = false;
     setEditing(true);
-  }, [effRef, serverSong]);
+  }, [effRef, serverSong, lyrics]);
 
   const stopEditing = useCallback(() => {
     setEditing(false);
     setEditableNotes(null);
+    setEditableLyrics(null);
     setSelected([]);
     setLockAxis('none');
     setPast([]);
@@ -497,6 +502,29 @@ export default function App() {
 
   const handleSelectionChange = useCallback((sel: number[]) => {
     setSelected(sel);
+  }, []);
+
+  // --- lyrics editing -------------------------------------------------------
+  const updateLyricLine = useCallback(
+    (i: number, key: 'start' | 'end' | 'text', value: number | string) => {
+      setEditableLyrics((prev) =>
+        prev ? prev.map((l, j) => (j === i ? { ...l, [key]: value } : l)) : prev,
+      );
+    },
+    [],
+  );
+
+  const deleteLyricLine = useCallback((i: number) => {
+    setEditableLyrics((prev) => (prev ? prev.filter((_, j) => j !== i) : prev));
+  }, []);
+
+  const addLyricLine = useCallback(() => {
+    setEditableLyrics((prev) => {
+      const base = prev ?? [];
+      const last = base[base.length - 1];
+      const start = last ? last.end : 0;
+      return [...base, { start, end: start + 2, text: '' }];
+    });
   }, []);
 
   const addNote = useCallback(() => {
@@ -588,12 +616,13 @@ export default function App() {
       editableNotes,
     );
     // If the reference came from the server, save it back there (with the
-    // possibly-edited title/artist).
+    // possibly-edited title/artist and lyrics).
     if (serverSong && serverUrl) {
       saveSong(serverUrl, serverSong.id, {
         title: editTitle.trim() || serverSong.title,
         artist: editArtist.trim(),
         reference: out,
+        lyrics: editableLyrics ?? undefined,
       })
         .then((song) => {
           setServerSong(song);
@@ -1060,21 +1089,69 @@ export default function App() {
         onNotesChange={handleNotesChange}
         onGestureEnd={handleGestureEnd}
       />
-      {lyrics && lyrics.length > 0 && (
-        <div className="lyrics" ref={lyricsRef}>
-          {lyrics.map((line, i) => (
-            <div
-              key={i}
-              className={
-                'lyrics-line' +
-                (i === currentLyricIdx ? ' current' : '') +
-                (i < currentLyricIdx ? ' past' : '')
-              }
-            >
-              {line.text}
+      {/* Timestamped lyrics — editable in edit mode, read-only otherwise */}
+      {editing ? (
+        <div className="lyrics-edit">
+          {(editableLyrics ?? []).map((line, i) => (
+            <div key={i} className="lyrics-edit-row">
+              <input
+                className="lyrics-edit-time"
+                type="number"
+                step="0.1"
+                min="0"
+                value={line.start}
+                onChange={(e) =>
+                  updateLyricLine(i, 'start', parseFloat(e.target.value) || 0)
+                }
+              />
+              <input
+                className="lyrics-edit-time"
+                type="number"
+                step="0.1"
+                min="0"
+                value={line.end}
+                onChange={(e) =>
+                  updateLyricLine(i, 'end', parseFloat(e.target.value) || 0)
+                }
+              />
+              <input
+                className="lyrics-edit-text"
+                type="text"
+                value={line.text}
+                placeholder="lyric text…"
+                onChange={(e) => updateLyricLine(i, 'text', e.target.value)}
+              />
+              <button
+                className="lyrics-edit-del"
+                onClick={() => deleteLyricLine(i)}
+                title="Delete this line"
+              >
+                🗑
+              </button>
             </div>
           ))}
+          <button className="lyrics-edit-add" onClick={addLyricLine}>
+            + Add line
+          </button>
         </div>
+      ) : (
+        lyrics &&
+          lyrics.length > 0 && (
+            <div className="lyrics" ref={lyricsRef}>
+              {lyrics.map((line, i) => (
+                <div
+                  key={i}
+                  className={
+                    'lyrics-line' +
+                    (i === currentLyricIdx ? ' current' : '') +
+                    (i < currentLyricIdx ? ' past' : '')
+                  }
+                >
+                  {line.text}
+                </div>
+              ))}
+            </div>
+          )
       )}
       {editing && (
         <EditBar

@@ -38,6 +38,8 @@ export interface SongPayload {
   title: string;
   artist: string;
   reference: Reference;
+  /** Edited lyrics (timestamped lines); omit to leave the stored ones intact. */
+  lyrics?: LyricLine[];
 }
 
 /** Error raised for any failed server request. */

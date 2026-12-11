@@ -410,19 +410,37 @@ def create_app(db_path: str | Path) -> FastAPI:
         fetch(db, ref_id)  # 404 if missing
         now = _now_iso()
         duration = _duration_of(payload.reference)
-        db.execute(
-            'UPDATE "references" '
-            "SET title = ?, artist = ?, duration = ?, updated_at = ?, data = ? "
-            "WHERE id = ?",
-            (
-                payload.title,
-                payload.artist,
-                duration,
-                now,
-                json.dumps(payload.reference),
-                ref_id,
-            ),
-        )
+        # The lyrics are edited alongside the notes in the web app; persist them
+        # when present. A payload without lyrics leaves the stored ones intact.
+        if payload.lyrics is not None:
+            db.execute(
+                'UPDATE "references" '
+                "SET title = ?, artist = ?, duration = ?, updated_at = ?, data = ?, "
+                "lyrics = ? WHERE id = ?",
+                (
+                    payload.title,
+                    payload.artist,
+                    duration,
+                    now,
+                    json.dumps(payload.reference),
+                    json.dumps(payload.lyrics),
+                    ref_id,
+                ),
+            )
+        else:
+            db.execute(
+                'UPDATE "references" '
+                "SET title = ?, artist = ?, duration = ?, updated_at = ?, data = ? "
+                "WHERE id = ?",
+                (
+                    payload.title,
+                    payload.artist,
+                    duration,
+                    now,
+                    json.dumps(payload.reference),
+                    ref_id,
+                ),
+            )
         db.commit()
         return _row_to_song(fetch(db, ref_id), with_reference=True)
 
