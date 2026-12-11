@@ -31,6 +31,9 @@ interface Props {
   serverSongId: string | null;
   onLoadSong: (id: string) => void;
   onCreateSong: (title: string, artist: string) => void;
+  editing: boolean;
+  onStartEditing: () => void;
+  onStopEditing: () => void;
 }
 
 function fmt(t: number): string {
@@ -74,6 +77,9 @@ export function Controls({
   serverSongId,
   onLoadSong,
   onCreateSong,
+  editing,
+  onStartEditing,
+  onStopEditing,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [showNew, setShowNew] = useState(false);
@@ -101,6 +107,13 @@ export function Controls({
         />
         <button onClick={() => fileRef.current?.click()} disabled={playing || counting}>
           Load reference…
+        </button>
+        <button
+          onClick={editing ? onStopEditing : onStartEditing}
+          disabled={!editing && !ref}
+          title={editing ? 'Stop editing' : 'Edit the note bar'}
+        >
+          {editing ? '✓ Done editing' : '✎ Edit notes'}
         </button>
         <button onClick={onLoadDemo} disabled={playing || counting}>
           Demo phrase

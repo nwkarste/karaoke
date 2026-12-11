@@ -368,11 +368,6 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
-.edit-toggle {
-  display: flex;
-  gap: 8px;
-}
-
 .editbar {
   display: flex;
   align-items: center;

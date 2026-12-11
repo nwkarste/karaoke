@@ -745,17 +745,11 @@ export default function App() {
         serverSongId={serverSong?.id ?? null}
         onLoadSong={loadSong}
         onCreateSong={handleCreateSong}
+        editing={editing}
+        onStartEditing={startEditing}
+        onStopEditing={stopEditing}
       />
       <div ref={playerHostRef} className="video" />
-      <div className="edit-toggle">
-        {editing ? (
-          <button onClick={stopEditing}>✓ Done editing</button>
-        ) : (
-          <button onClick={startEditing} disabled={!effRef}>
-            ✎ Edit notes
-          </button>
-        )}
-      </div>
       <PitchStrip
         ref={activeRef}
         points={pointsRef.current}
