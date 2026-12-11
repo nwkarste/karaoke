@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { EditBar } from './components/EditBar';
@@ -140,6 +147,7 @@ export default function App() {
   const chunksRef = useRef(0);
   const levelRef = useRef(0);
   const inGestureRef = useRef(false);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
   const editableNotesRef = useRef<RefNote[] | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const reconCurrentRef = useRef<string | null>(null);
@@ -190,7 +198,7 @@ export default function App() {
   const refNote = activeRef ? noteAt(activeRef, pos) : null;
 
   // Index of the lyric line covering the current position (-1 if none).
-  // Used to pick the current (top) line and the upcoming (bottom) line.
+  // Used to highlight the current line and to auto-scroll.
   const currentLyricIdx = useMemo(() => {
     if (!lyrics || lyrics.length === 0) return -1;
     for (let i = 0; i < lyrics.length; i++) {
@@ -198,6 +206,16 @@ export default function App() {
     }
     return -1;
   }, [pos, lyrics]);
+
+  // Auto-scroll the lyrics so the current line stays in view (only when the
+  // current line changes, not every frame).
+  useLayoutEffect(() => {
+    if (currentLyricIdx < 0) return;
+    const container = lyricsRef.current;
+    if (!container) return;
+    const el = container.children[currentLyricIdx] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [currentLyricIdx]);
 
   useEffect(() => {
     durRef.current = activeRef?.duration ?? 0;
@@ -1006,25 +1024,19 @@ export default function App() {
         onGestureEnd={handleGestureEnd}
       />
       {lyrics && lyrics.length > 0 && (
-        <div className="lyrics">
-          {(() => {
-            const topIdx = currentLyricIdx >= 0 ? currentLyricIdx : 0;
-            const bottomIdx = topIdx + 1;
-            return (
-              <>
-                <div
-                  className={'lyrics-line' + (currentLyricIdx >= 0 ? ' current' : '')}
-                >
-                  {lyrics[topIdx].text}
-                </div>
-                {bottomIdx < lyrics.length && (
-                  <div className="lyrics-line upcoming">
-                    {lyrics[bottomIdx].text}
-                  </div>
-                )}
-              </>
-            );
-          })()}
+        <div className="lyrics" ref={lyricsRef}>
+          {lyrics.map((line, i) => (
+            <div
+              key={i}
+              className={
+                'lyrics-line' +
+                (i === currentLyricIdx ? ' current' : '') +
+                (i < currentLyricIdx ? ' past' : '')
+              }
+            >
+              {line.text}
+            </div>
+          ))}
         </div>
       )}
       {editing && (

@@ -242,31 +242,31 @@ button.primary:hover:not(:disabled) {
 }
 
 .lyrics {
-  padding: 8px 14px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 10px 14px;
   background: #0d1219;
   border: 1px solid #232b38;
   border-radius: 10px;
-  font-size: 17px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.6;
 }
 
 .lyrics-line {
-  color: #8b95a5;
+  color: #6b7484;
   padding: 1px 4px;
   border-radius: 4px;
-  transition: color 0.15s;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  transition: color 0.15s, background 0.15s;
+}
+
+.lyrics-line.past {
+  color: #454d5c;
 }
 
 .lyrics-line.current {
   color: #34d399;
-  font-weight: 700;
-}
-
-.lyrics-line.upcoming {
-  color: #6b7484;
+  background: #10202a;
+  font-weight: 600;
 }
 
 .diag {
