@@ -252,6 +252,18 @@ class YouTubeExtractor:
                 "job %s: lyrics ready (%d lines)",
                 job.id, len(lyrics) if lyrics else 0,
             )
+            # 5b. cross-reference the notes against the lyrics: drop notes in
+            #     instrumental gaps (no lyric line nearby) — trims the
+            #     extraneous notes CREPE picks up on non-vocal passages.
+            if lyrics:
+                from .postprocess import filter_notes_by_lyrics
+
+                before = len(ref.notes)
+                ref.notes = filter_notes_by_lyrics(ref.notes, lyrics)
+                log.info(
+                    "job %s: lyric cross-reference: %d -> %d notes",
+                    job.id, before, len(ref.notes),
+                )
             # 6. store in the database (idempotent by title+artist).
             log.info("job %s: [6/6] storing in database…", job.id)
             conn = connect(self.db_path)

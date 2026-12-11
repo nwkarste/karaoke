@@ -4,11 +4,13 @@ import numpy as np
 from karaoke.postprocess import (
     energy_gate,
     fill_gaps,
+    filter_notes_by_lyrics,
     fix_octaves,
     fix_octaves_spectral,
     gate_voicing,
     median_filter,
 )
+from karaoke.refio import Note
 
 
 def test_gate_voicing():
@@ -172,3 +174,35 @@ def test_fix_octaves_spectral_leaves_correct():
     voice = np.ones(n)
     out = fix_octaves_spectral(f0, voice, audio, sr, hop)
     assert np.allclose(out, F, rtol=0.05)
+
+
+def _note(start, end):
+    return Note(start=start, end=end, f0=440.0, midi=69, name="A4")
+
+
+def test_filter_notes_by_lyrics_drops_gap_notes():
+    notes = [
+        _note(1.0, 2.0),   # inside lyric line 1 (0.5-2.5)
+        _note(5.0, 6.0),   # in a gap (no lyric line within 0.5s)
+        _note(9.0, 10.0),  # inside lyric line 2 (8.5-10.5)
+    ]
+    lyrics = [
+        {"start": 0.5, "end": 2.5, "text": "one"},
+        {"start": 8.5, "end": 10.5, "text": "two"},
+    ]
+    kept = filter_notes_by_lyrics(notes, lyrics)
+    assert [n.start for n in kept] == [1.0, 9.0]
+
+
+def test_filter_notes_by_lyrics_keeps_edge_notes_with_margin():
+    # A note just outside a lyric line is kept if within the 0.5s margin.
+    notes = [_note(2.8, 3.2)]  # lyric line ends at 2.5; margin reaches 3.0
+    lyrics = [{"start": 0.5, "end": 2.5, "text": "one"}]
+    kept = filter_notes_by_lyrics(notes, lyrics)
+    assert len(kept) == 1
+
+
+def test_filter_notes_by_lyrics_no_lyrics_is_noop():
+    notes = [_note(1.0, 2.0), _note(5.0, 6.0)]
+    assert filter_notes_by_lyrics(notes, []) == notes
+    assert filter_notes_by_lyrics(notes, None) == notes

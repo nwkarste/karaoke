@@ -230,3 +230,28 @@ def fix_octaves_spectral(
         if best != m and scores[best] > scores[m] + margin_db:
             out[s:e] *= best / m
     return out
+
+
+def filter_notes_by_lyrics(notes, lyrics, margin_s: float = 0.5) -> list:
+    """Drop notes that fall in instrumental gaps (no lyric line nearby).
+
+    A note is kept if its ``[start, end]`` overlaps — within ``margin_s`` —
+    any lyric line's ``[start, end]``. Notes in sections with no lyrics
+    (instrumental intros, outros, interludes) are removed, trimming the
+    extraneous notes CREPE picks up on non-vocal passages.
+
+    ``notes`` is a list of :class:`refio.Note`; ``lyrics`` is a list of
+    ``{"start", "end", "text"}`` dicts (seconds). Returns a new list; the
+    caller re-derives the note indices via ``Reference.to_dict()``. With no
+    lyrics the notes are returned unchanged (nothing to cross-reference).
+    """
+    if not lyrics:
+        return list(notes)
+    ranges = [
+        (max(0.0, float(line["start"]) - margin_s), float(line["end"]) + margin_s)
+        for line in lyrics
+    ]
+    return [
+        n for n in notes
+        if any(n.start < r_end and n.end > r_start for r_start, r_end in ranges)
+    ]
