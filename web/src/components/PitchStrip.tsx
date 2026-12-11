@@ -150,6 +150,11 @@ export function PitchStrip({
       break;
     }
 
+    // With an axis locked (X=time, Y=pitch), force a body-move and ignore
+    // edge grabs — this also prevents resizing, which makes small notes
+    // easier to grab by their center instead of their edges.
+    if (lockAxis !== 'none') region = 'move';
+
     if (hitIndex >= 0) {
       // Update the selection: shift toggles, a plain click selects only this
       // note (or keeps the current selection if it's already in it).
