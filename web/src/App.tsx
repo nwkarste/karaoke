@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { EditBar } from './components/EditBar';
-import { QrCode } from './components/QrCode';
+import { LyricsEditor } from './components/LyricsEditor';
+import { LyricsPanel } from './components/LyricsPanel';
 import { PitchStrip } from './components/PitchStrip';
 import { Readout } from './components/Readout';
 import { Score } from './components/Score';
+import { SessionQR } from './components/SessionQR';
+import { YouTubeAdd } from './components/YouTubeAdd';
 import { MicCapture } from './audio/mic';
 import type { PitchPoint } from './live';
 import { LivePitch } from './live';
@@ -172,7 +175,6 @@ export default function App() {
     updateLyricLine,
     deleteLyricLine,
     addLyricLine,
-    toggleLyricSelect,
     shiftSelectedLyrics,
     replaceLyricText,
     addNote,
@@ -181,6 +183,7 @@ export default function App() {
     redo,
     saveReference,
   } = useEditMode({
+
     ref,
     transpose,
     pos,
@@ -725,21 +728,12 @@ export default function App() {
 
   return (
     <div className="app">
-      {sessionCode && phoneBaseUrl.trim() && (
-        <div className="session-qr">
-          <QrCode
-            value={`${phoneBaseUrl.replace(/\/+$/, '')}/?code=${sessionCode}#/phone`}
-            size={104}
-            title="Scan to join from a phone"
-          />
-          <input
-            className="session-qr-url"
-            type="text"
-            value={phoneBaseUrl}
-            onChange={(e) => setPhoneBaseUrl(e.target.value)}
-            title="Phone join URL (plain HTTP — phones don't use the mic/cert)"
-          />
-        </div>
+      {sessionCode && (
+        <SessionQR
+          code={sessionCode}
+          phoneBaseUrl={phoneBaseUrl}
+          onUrlChange={setPhoneBaseUrl}
+        />
       )}
       <header>
         <h1>Karaoke — live pitch</h1>
@@ -809,144 +803,30 @@ export default function App() {
       </div>
       {/* Timestamped lyrics — editable in edit mode, read-only otherwise */}
       {editing ? (
-        <div className="lyrics-edit">
-          <div className="lyrics-edit-tools">
-            <button
-              className="lyrics-edit-tool"
-              onClick={() =>
-                setSelectedLyrics((editableLyrics ?? []).map((_, i) => i))
-              }
-            >
-              Select all
-            </button>
-            <button
-              className="lyrics-edit-tool"
-              onClick={() => setSelectedLyrics([])}
-            >
-              Clear
-            </button>
-            <span className="lyrics-edit-tools-label">
-              Shift {selectedLyrics.length} selected by
-            </span>
-            <input
-              className="lyrics-edit-shift"
-              type="number"
-              step="0.1"
-              value={lyricShift}
-              onChange={(e) => setLyricShift(parseFloat(e.target.value) || 0)}
-            />
-            <button
-              className="lyrics-edit-apply"
-              onClick={() => shiftSelectedLyrics(lyricShift)}
-              disabled={selectedLyrics.length === 0}
-            >
-              Shift
-            </button>
-            <span className="lyrics-edit-tools-label">Find/replace:</span>
-            <input
-              className="lyrics-edit-find"
-              type="text"
-              placeholder="find…"
-              value={lyricFind}
-              onChange={(e) => setLyricFind(e.target.value)}
-            />
-            <input
-              className="lyrics-edit-replace"
-              type="text"
-              placeholder="replace with…"
-              value={lyricReplace}
-              onChange={(e) => setLyricReplace(e.target.value)}
-            />
-            <button
-              className="lyrics-edit-apply"
-              onClick={() => replaceLyricText(lyricFind, lyricReplace)}
-              disabled={!lyricFind}
-            >
-              Replace all
-            </button>
-          </div>
-          {(editableLyrics ?? []).map((line, i) => (
-            <div
-              key={i}
-              className={
-                'lyrics-edit-row' +
-                (i === currentLyricIdx ? ' current' : '') +
-                (i < currentLyricIdx ? ' past' : '') +
-                (selectedLyrics.includes(i) ? ' selected' : '')
-              }
-            >
-              <input
-                type="checkbox"
-                className="lyrics-edit-check"
-                checked={selectedLyrics.includes(i)}
-                onChange={() => toggleLyricSelect(i)}
-              />
-              <input
-                className="lyrics-edit-time"
-                type="number"
-                step="0.1"
-                min="0"
-                value={line.start}
-                onChange={(e) =>
-                  updateLyricLine(i, 'start', parseFloat(e.target.value) || 0)
-                }
-              />
-              <input
-                className="lyrics-edit-time"
-                type="number"
-                step="0.1"
-                min="0"
-                value={line.end}
-                onChange={(e) =>
-                  updateLyricLine(i, 'end', parseFloat(e.target.value) || 0)
-                }
-              />
-              <input
-                className="lyrics-edit-text"
-                type="text"
-                value={line.text}
-                placeholder="lyric text…"
-                onChange={(e) => updateLyricLine(i, 'text', e.target.value)}
-              />
-              <button
-                className="lyrics-edit-findbtn"
-                onClick={() => setLyricFind(line.text)}
-                title="Copy this line's text to Find"
-              >
-                🔍
-              </button>
-              <button
-                className="lyrics-edit-del"
-                onClick={() => deleteLyricLine(i)}
-                title="Delete this line"
-              >
-                🗑
-              </button>
-            </div>
-          ))}
-          <button className="lyrics-edit-add" onClick={addLyricLine}>
-            + Add line
-          </button>
-        </div>
+        <LyricsEditor
+          lines={editableLyrics ?? []}
+          currentLyricIdx={currentLyricIdx}
+          selectedLyrics={selectedLyrics}
+          onSelectLyrics={setSelectedLyrics}
+          lyricShift={lyricShift}
+          onLyricShiftChange={setLyricShift}
+          onShiftSelected={shiftSelectedLyrics}
+          lyricFind={lyricFind}
+          onLyricFindChange={setLyricFind}
+          lyricReplace={lyricReplace}
+          onLyricReplaceChange={setLyricReplace}
+          onReplaceAll={replaceLyricText}
+          onLineChange={updateLyricLine}
+          onDeleteLine={deleteLyricLine}
+          onAddLine={addLyricLine}
+        />
       ) : (
-        lyrics &&
-          lyrics.length > 0 && (
-            <div className="lyrics" ref={lyricsRef}>
-              {displayLyrics.map((line, i) => (
-                <div
-                  key={i}
-                  className={
-                    'lyrics-line' +
-                    (i === currentLyricIdx ? ' current' : '') +
-                    (i < currentLyricIdx ? ' past' : '') +
-                    (i === markedLyricIdx ? ' indicator' : '')
-                  }
-                >
-                  {line.text}
-                </div>
-              ))}
-            </div>
-          )
+        <LyricsPanel
+          lines={displayLyrics}
+          currentLyricIdx={currentLyricIdx}
+          markedLyricIdx={markedLyricIdx}
+          containerRef={lyricsRef}
+        />
       )}
       {editing && (
         <EditBar
@@ -974,38 +854,12 @@ export default function App() {
       <Readout refNote={refNote} latest={latest} now={pos} />
       {!finished && <Score score={score} finished={finished} upNext={upNextTitle} />}
       {showDiag && <Diagnostics d={diag} />}
-      <div className="yt-add">
-        <input
-          className="yt-input"
-          type="url"
-          placeholder="Add a song from YouTube (https://youtube.com/watch?v=…)"
-          value={ytUrl}
-          onChange={(e) => setYtUrl(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void submitYt();
-          }}
-        />
-        <button
-          className="yt-add-btn"
-          onClick={() => void submitYt()}
-          disabled={!ytUrl.trim()}
-        >
-          ➕ Add song
-        </button>
-        {ytJobs.length > 0 && (
-          <div className="yt-jobs">
-            {ytJobs.map((j) => (
-              <span key={j.id || j.url} className={`yt-status yt-${j.status}`}>
-                {j.status === 'queued' && '⏳ Queued…'}
-                {j.status === 'processing' &&
-                  `⏳ ${j.title ?? 'Downloading & extracting…'}`}
-                {j.status === 'done' && `✅ Added ${j.title ?? ''}`}
-                {j.status === 'error' && `❌ ${j.error ?? 'failed'}`}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+      <YouTubeAdd
+        ytUrl={ytUrl}
+        ytJobs={ytJobs}
+        onUrlChange={setYtUrl}
+        onSubmit={submitYt}
+      />
     </div>
   );
 }
