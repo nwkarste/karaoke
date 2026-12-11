@@ -38,8 +38,8 @@ def extract(
     energy_threshold_frac: float = 0.01,
     min_frames: int = 3,
     lyrics: list[dict] | None = None,
-    strict_energy_frac: float = 0.03,
-    strict_voicing: float = 0.9,
+    strict_energy_frac: float = 0.05,
+    strict_voicing: float = 0.95,
     on_progress: Progress = _noop,
 ) -> Reference:
     """Extract a pitch reference from a song file.
@@ -65,6 +65,14 @@ def extract(
             0.02) to drop more quiet / superfluous notes.
         min_frames: minimum note length in frames; shorter spans are dropped
             or merged. Raise it (e.g. 5) to drop short blips.
+        lyrics: optional list of {"start", "end", "text"} lyric lines
+            (seconds). When given, frames OUTSIDE the lyric timings are gated
+            more strictly (see strict_energy_frac / strict_voicing), shedding
+            notes from instrumental passages. No lyrics -> plain thresholds.
+        strict_energy_frac: energy-gate fraction applied to frames OUTSIDE the
+            lyric timings (vs energy_threshold_frac inside). Higher = stricter.
+        strict_voicing: voicing threshold applied to frames OUTSIDE the lyric
+            timings (vs voicing_threshold inside). Higher = stricter.
         on_progress: callback for status lines.
 
     Returns:
