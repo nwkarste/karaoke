@@ -207,14 +207,17 @@ export default function App() {
     return -1;
   }, [pos, lyrics]);
 
-  // Auto-scroll the lyrics so the current line sits at the TOP of the panel
-  // (upcoming lines stay below it). Only when the current line changes, and
+  // Auto-scroll the lyrics so the current line sits in a natural reading
+  // position: the PREVIOUS line is pinned to the top, so the current (active)
+  // line is the second row — not at the very top (which looks "already sung")
+  // — with upcoming lines below it. Only when the current line changes, and
   // only the panel scrolls — not the page.
   useLayoutEffect(() => {
     if (currentLyricIdx < 0) return;
     const container = lyricsRef.current;
     if (!container) return;
-    const el = container.children[currentLyricIdx] as HTMLElement | undefined;
+    const pinIdx = Math.max(0, currentLyricIdx - 1);
+    const el = container.children[pinIdx] as HTMLElement | undefined;
     if (!el) return;
     const containerTop = container.getBoundingClientRect().top;
     const elTop = el.getBoundingClientRect().top;
