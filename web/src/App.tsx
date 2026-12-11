@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { EditBar } from './components/EditBar';
@@ -16,7 +9,6 @@ import { Score } from './components/Score';
 import { MicCapture } from './audio/mic';
 import { displayNotesToCanonical } from './editMode';
 import type { PitchPoint } from './live';
-import { currentLyricIndex, markedLyricIndex } from './lyrics';
 import { LivePitch } from './live';
 import {
   buildReference,
@@ -39,6 +31,7 @@ import {
   type LyricLine,
 } from './api';
 import { AudioTrack } from './audio/track';
+import { useLyricsHighlight } from './hooks/useLyricsHighlight';
 import { useYouTubeJobs } from './hooks/useYouTubeJobs';
 import {
   derivePhoneUrl,
@@ -231,19 +224,11 @@ export default function App() {
     );
   }, [editing, editBaseline, editableNotes, editableLyrics, editTitle, editArtist]);
 
-  // Index of the lyric line covering the current position (-1 if none).
-  // Used to highlight the current line and to auto-scroll.
-  const currentLyricIdx = useMemo(
-    () => currentLyricIndex(displayLyrics, pos),
-    [displayLyrics, pos],
-  );
-
-  // Index of the lyric line to mark with the amber arrow: the currently
-  // active line, or — during a gap (e.g. an instrumental) — the next upcoming
-  // line (the first one not yet started).
-  const markedLyricIdx = useMemo(
-    () => markedLyricIndex(displayLyrics, pos, currentLyricIdx),
-    [displayLyrics, pos, currentLyricIdx],
+  // Lyrics highlight (current line, amber-arrow index) + auto-scroll.
+  const { currentLyricIdx, markedLyricIdx } = useLyricsHighlight(
+    displayLyrics,
+    pos,
+    lyricsRef,
   );
 
   // The performance is complete once the playhead passes the later of the last
@@ -280,23 +265,6 @@ export default function App() {
     const r = effRefRef.current;
     if (r) setScore(computeScore(r, scorePointsRef.current));
   }, [finished]);
-
-  // Auto-scroll the lyrics so the current line sits in a natural reading
-  // position: the PREVIOUS line is pinned to the top, so the current (active)
-  // line is the second row — not at the very top (which looks "already sung")
-  // — with upcoming lines below it. Only when the current line changes, and
-  // only the panel scrolls — not the page.
-  useLayoutEffect(() => {
-    if (currentLyricIdx < 0) return;
-    const container = lyricsRef.current;
-    if (!container) return;
-    const pinIdx = Math.max(0, currentLyricIdx - 1);
-    const el = container.children[pinIdx] as HTMLElement | undefined;
-    if (!el) return;
-    const containerTop = container.getBoundingClientRect().top;
-    const elTop = el.getBoundingClientRect().top;
-    container.scrollTop += elTop - containerTop;
-  }, [currentLyricIdx]);
 
   useEffect(() => {
     durRef.current = activeRef?.duration ?? 0;
