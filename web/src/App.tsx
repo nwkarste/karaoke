@@ -155,6 +155,7 @@ export default function App() {
     level: 0,
     last: null,
     gate: null,
+    score: null,
   });
 
   // The reference as it should be sung: the loaded reference shifted by the
@@ -621,10 +622,13 @@ export default function App() {
       }
       // Throttled score update while singing; a final one at the end.
       const nowMs = performance.now();
+      let scoreForDiag: ScoreBreakdown | null = null;
       if (nowMs - lastScoreAtRef.current >= 250) {
         lastScoreAtRef.current = nowMs;
         const r = effRefRef.current;
-        setScore(r ? computeScore(r, scorePointsRef.current) : null);
+        const sc = r ? computeScore(r, scorePointsRef.current) : null;
+        setScore(sc);
+        scoreForDiag = sc;
       }
       // End of the song: the reference position is reached.
       if (durRef.current > 0 && t >= durRef.current) {
@@ -647,6 +651,9 @@ export default function App() {
         last: liveRef.current?.last ?? null,
         gate: liveRef.current
           ? { peak: liveRef.current.peak, threshold: liveRef.current.threshold }
+          : null,
+        score: scoreForDiag
+          ? { ...scoreForDiag, points: scorePointsRef.current.length, pos: t }
           : null,
       });
       const pts = pointsRef.current;
