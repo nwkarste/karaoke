@@ -13,6 +13,8 @@ interface Props {
   onSeek: (t: number) => void;
   onLoadFile: (file: File) => void;
   onLoadDemo: () => void;
+  showDiag: boolean;
+  onToggleDiag: (v: boolean) => void;
   error: string | null;
 }
 
@@ -34,6 +36,8 @@ export function Controls({
   onSeek,
   onLoadFile,
   onLoadDemo,
+  showDiag,
+  onToggleDiag,
   error,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -61,6 +65,14 @@ export function Controls({
         <button onClick={onLoadDemo} disabled={playing || counting}>
           Demo phrase
         </button>
+        <label className="diag-toggle">
+          <input
+            type="checkbox"
+            checked={showDiag}
+            onChange={(e) => onToggleDiag(e.target.checked)}
+          />
+          Diagnostics
+        </label>
         <span className="spacer" />
         <span className="ref-name">{ref ? ref.source : 'no reference'}</span>
         {error && <span className="error">{error}</span>}

@@ -29,6 +29,7 @@ export default function App() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [latest, setLatest] = useState<PitchPoint | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showDiag, setShowDiag] = useState(false);
 
   const pointsRef = useRef<PitchPoint[]>([]);
   const captureRef = useRef<MicCapture | null>(null);
@@ -242,6 +243,8 @@ export default function App() {
         onSeek={seek}
         onLoadFile={handleLoadFile}
         onLoadDemo={() => loadRef(demoReference())}
+        showDiag={showDiag}
+        onToggleDiag={setShowDiag}
         error={error}
       />
       <PitchStrip
@@ -252,7 +255,7 @@ export default function App() {
         countdown={countdown}
       />
       <Readout refNote={refNote} latest={latest} now={pos} />
-      <Diagnostics d={diag} />
+      {showDiag && <Diagnostics d={diag} />}
     </div>
   );
 }

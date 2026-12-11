@@ -184,3 +184,18 @@ button.primary:hover:not(:disabled) {
 .diag-err {
   color: #ff7b72;
 }
+
+.diag-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #8b95a5;
+  cursor: pointer;
+  user-select: none;
+}
+
+.diag-toggle input {
+  accent-color: #2dd4bf;
+  margin: 0;
+}
