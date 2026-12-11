@@ -1,4 +1,4 @@
-import { detectPitch, DEFAULT_PITCH, type PitchResult } from './pitch/pyin';
+import { PitchDetector, DEFAULT_PITCH, type PitchResult } from './pitch/pyin';
 
 export interface PitchPoint {
   /** AudioContext time at the center of the analysis window. */
@@ -78,6 +78,7 @@ export class LivePitch {
   private fill = 0;
   private readonly params: typeof DEFAULT_PITCH & { sampleRate: number };
   private readonly frameSize: number;
+  private readonly detector: PitchDetector;
   private readonly gate: GateParams;
   private readonly stab: StabilityParams;
   private accepted: number | null = null;
@@ -99,6 +100,7 @@ export class LivePitch {
   ) {
     this.params = { sampleRate, ...DEFAULT_PITCH };
     this.frameSize = DEFAULT_PITCH.frameSize;
+    this.detector = new PitchDetector(this.params);
     this.gate = gate;
     this.stab = stab;
     this.peak = 0;
@@ -120,7 +122,7 @@ export class LivePitch {
 
     const start = this.fill - this.frameSize;
     const window = this.buf.subarray(start, start + this.frameSize);
-    const r = detectPitch(window, this.params);
+    const r = this.detector.detect(window);
     this.last = r;
     if (!r.voiced) {
       this.voidCandidate();

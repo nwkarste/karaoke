@@ -120,7 +120,69 @@ const MIN_CLARITY = 0.3;
 // RMS below this is treated as silence.
 const MIN_RMS = 1e-4;
 
-export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
+/**
+ * Reusable pitch detector: allocates its analysis buffers once (x2, e, nsdf,
+ * FFT re/im) instead of per call, so the mic-capture hot path stops creating
+ * ~5 arrays per chunk. The functional `detectPitch` wrapper below remains
+ * for one-shot/test use (and allocates per call).
+ */
+export class PitchDetector {
+  private readonly params: PitchParams;
+  private readonly x2: Float32Array;
+  private readonly e: Float32Array;
+  private readonly nsdf: Float32Array;
+  private readonly re: Float32Array;
+  private readonly im: Float32Array;
+  private readonly keyMaxima: number[] = [];
+
+  constructor(params: PitchParams) {
+    this.params = params;
+    const n = params.frameSize;
+    this.x2 = new Float32Array(n);
+    this.e = new Float32Array(n + 1);
+    this.nsdf = new Float32Array(n + 1);
+    this.re = new Float32Array(n);
+    this.im = new Float32Array(n);
+  }
+
+  detect(x: Float32Array): PitchResult {
+    return detectPitchInto(x, this.params, this.x2, this.e, this.nsdf, this.re, this.im, this.keyMaxima);
+  }
+}
+
+function spectralStatsInto(
+  x: Float32Array, fs: number, highBandHz: number,
+  re: Float32Array, im: Float32Array,
+): SpectralStats {
+  const n = x.length;
+  for (let i = 0; i < n; i++) {
+    re[i] = x[i] * (0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1))));
+  }
+  for (let i = 0; i < n; i++) im[i] = 0;
+  fft(re.subarray(0, n), im.subarray(0, n));
+  let sumLog = 0, sumLin = 0, count = 0;
+  let highPow = 0, totalPow = 0;
+  const highBin = Math.max(1, Math.floor((highBandHz * n) / fs));
+  for (let k = 1; k < n / 2; k++) {
+    const p = re[k] * re[k] + im[k] * im[k];
+    totalPow += p;
+    if (k >= highBin) highPow += p;
+    if (p > 0) {
+      sumLog += Math.log(p);
+      sumLin += p;
+      count++;
+    }
+  }
+  const flatness = count > 0 ? Math.exp(sumLog / count) / (sumLin / count) : 0;
+  const highBandRatio = totalPow > 0 ? highPow / totalPow : 0;
+  return { flatness, highBandRatio };
+}
+
+function detectPitchInto(
+  x: Float32Array, p: PitchParams,
+  x2: Float32Array, e: Float32Array, nsdf: Float32Array,
+  re: Float32Array, im: Float32Array, keyMaxima: number[],
+): PitchResult {
   const fs = p.sampleRate;
 
   // RMS of the window (exposed for downstream gating) + silence guard.
@@ -141,9 +203,7 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
   if (w <= 0) return { f0: 0, voiced: false, clarity: 0, rms, flatness: 0, highBand: 0 };
 
   // Sliding energy E[k] = sum_{j=0}^{w-1} x[j+k]^2.
-  const x2 = new Float32Array(x.length);
   for (let j = 0; j < x.length; j++) x2[j] = x[j] * x[j];
-  const e = new Float32Array(tauMax + 1);
   let running = 0;
   for (let j = 0; j < w; j++) running += x2[j];
   e[0] = running;
@@ -153,7 +213,6 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
   }
 
   // NSDF(tau) = 2*r(tau) / (E(0) + E(tau)).
-  const nsdf = new Float32Array(tauMax + 1);
   let nMax = -Infinity;
   let nMaxIdx = -1;
   for (let tau = tauMin; tau <= tauMax; tau++) {
@@ -176,7 +235,7 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
   // noise-like (high flatness) or have most of their energy far above the
   // vocal range (high high-band ratio) — e.g. the voiceless "S" that would
   // otherwise spike to the top of the chart.
-  const stats = spectralStats(x, fs, p.highBandHz);
+  const stats = spectralStatsInto(x, fs, p.highBandHz, re, im);
   if (stats.highBandRatio > p.maxHighBand || stats.flatness > p.maxFlatness) {
     return {
       f0: 0, voiced: false, clarity: 0, rms,
@@ -184,8 +243,8 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
     };
   }
 
-  // Key maxima: local maxima of NSDF.
-  const keyMaxima: number[] = [];
+  // Key maxima: local maxima of NSDF (reused buffer).
+  keyMaxima.length = 0;
   for (let tau = tauMin; tau <= tauMax; tau++) {
     const left = tau === tauMin ? -Infinity : nsdf[tau - 1];
     const right = tau === tauMax ? -Infinity : nsdf[tau + 1];
@@ -217,4 +276,19 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
     f0: fs / tau, voiced: true, clarity: Math.min(1, nsdf[tauBest]), rms,
     flatness: stats.flatness, highBand: stats.highBandRatio,
   };
+}
+
+/** One-shot pitch detection — allocates per call. Prefer `PitchDetector` in
+ * the mic hot path (this is also what the tests use). */
+export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
+  const n = Math.max(x.length, p.frameSize);
+  return detectPitchInto(
+    x, p,
+    new Float32Array(n),
+    new Float32Array(n + 1),
+    new Float32Array(n + 1),
+    new Float32Array(n),
+    new Float32Array(n),
+    [],
+  );
 }
