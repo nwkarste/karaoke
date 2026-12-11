@@ -32,7 +32,7 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
     : 'no frames yet';
   // wl = worklet heartbeat: process() call count + shape of the mic input.
   const wl = d.worklet
-    ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s`
+    ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s · pos ${d.worklet.pos}`
     : 'wl silent';
   return (
     <>

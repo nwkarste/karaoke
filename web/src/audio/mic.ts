@@ -12,6 +12,7 @@ export interface WorkletDebug {
   inputs: number;
   channels: number;
   samples: number;
+  pos: number; // bytes accumulated toward the next chunk (0..CHUNK)
 }
 
 /**
