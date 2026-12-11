@@ -250,16 +250,27 @@ def fix_octaves_spectral(
     # Work per contiguous voiced run: averaging the spectrum over the whole
     # run suppresses per-frame noise, so only a genuine octave error (the true
     # fundamental clearly winning across the note) triggers a correction.
+    # The per-frame rffts are batched into one vectorized call (a 2-D gather
+    # + axis=1 rfft) instead of one Python call per frame — the frames in a
+    # run overlap heavily (~4-5x), but the win is mostly the call count and
+    # the per-call spectrum allocation. Batches are capped so a very long run
+    # doesn't materialize a huge intermediate.
+    idx = np.arange(nfft)[None, :]
+    max_batch = 2048
     for s, e in _runs(f0 > 0):
         if e - s < 5:
             continue
         acc = np.zeros(nspec)
         count = 0
-        for i in range(s, e):
-            st = int(round(i * hop * sr)) - half
-            if st >= 0 and st + nfft <= len(a):
-                acc += np.abs(np.fft.rfft(a[st:st + nfft] * win))
-                count += 1
+        for b0 in range(s, e, max_batch):
+            b1 = min(b0 + max_batch, e)
+            st = (np.arange(b0, b1) * (hop * sr)).round().astype(np.int64) - half
+            valid = (st >= 0) & (st + nfft <= len(a))
+            if not valid.any():
+                continue
+            frames = a[st[valid][:, None] + idx] * win
+            acc += np.abs(np.fft.rfft(frames, axis=1)).sum(axis=0)
+            count += int(valid.sum())
         if count < 3:
             continue
         db = 20.0 * np.log10(acc / count + 1e-12)
