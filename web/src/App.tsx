@@ -914,6 +914,10 @@ export default function App() {
     const wasFinished = finished;
     setFinished(false);
     if (wasFinished) {
+      // Reset pos to 0 in the same batch as setFinished(false): otherwise the
+      // performanceEnd effect re-runs (finished changed) while pos is still at
+      // the end, and re-latches finished=true before play(0) can seek to 0.
+      setPos(0);
       void play(0);
     } else {
       seek(0);
