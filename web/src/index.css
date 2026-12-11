@@ -60,11 +60,33 @@ header .sub {
   font-size: 13px;
 }
 
-.controls .seek {
+.controls .seek-wrap {
   flex: 1;
   min-width: 140px;
+  position: relative;
+}
+
+.controls .seek {
+  width: 100%;
   accent-color: #14b8a6;
   height: 20px;
+}
+
+/* YouTube-style timestamp tooltip that follows the mouse over the seek bar. */
+.controls .seek-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  background: #111827;
+  color: #f9fafb;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  z-index: 5;
 }
 
 .controls .time {

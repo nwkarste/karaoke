@@ -102,9 +102,22 @@ export function Controls({
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newArtist, setNewArtist] = useState('');
+  // YouTube-style hover preview over the seek bar: the timestamp under the
+  // mouse (t) and its pixel offset within the bar (x). null = not hovering.
+  const [seekHover, setSeekHover] = useState<{ t: number; x: number } | null>(
+    null,
+  );
   const duration = ref?.duration ?? 0;
   const max = duration > 0 ? duration : 1;
   const counting = countdown !== null;
+  // Show the timestamp under the mouse while hovering the seek bar.
+  const handleSeekHover = (e: React.MouseEvent<HTMLInputElement>) => {
+    if (!ref) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setSeekHover({ t: frac * max, x: e.clientX - rect.left });
+  };
+  const handleSeekLeave = () => setSeekHover(null);
   // A local (non-server) reference can be pushed to the server as a new song.
   const canCreateSong = !!ref && serverSongId === null && !!serverUrl;
   const songName = (id: string | null): string => {
@@ -318,16 +331,25 @@ export function Controls({
         >
           ⏱ 3s
         </button>
-        <input
-          className="seek"
-          type="range"
-          min={0}
-          max={max}
-          step={0.01}
-          value={Math.min(pos, max)}
-          onChange={(e) => onSeek(parseFloat(e.target.value))}
-          disabled={!ref || counting}
-        />
+        <div className="seek-wrap">
+          <input
+            className="seek"
+            type="range"
+            min={0}
+            max={max}
+            step={0.01}
+            value={Math.min(pos, max)}
+            onChange={(e) => onSeek(parseFloat(e.target.value))}
+            onMouseMove={handleSeekHover}
+            onMouseLeave={handleSeekLeave}
+            disabled={!ref || counting}
+          />
+          {seekHover && (
+            <div className="seek-tip" style={{ left: seekHover.x }}>
+              {fmt(seekHover.t)}
+            </div>
+          )}
+        </div>
         <span className="time">
           {fmt(pos)} / {fmt(duration)}
         </span>
