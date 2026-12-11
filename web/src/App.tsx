@@ -66,6 +66,7 @@ export default function App() {
   const effRefRef = useRef<Reference | null>(null);
   const offsetRef = useRef(0);
   const playingRef = useRef(false);
+  const posRef = useRef(0);
   const mediaKindRef = useRef<'video' | 'playlist' | null>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
@@ -125,6 +126,10 @@ export default function App() {
   useEffect(() => {
     playingRef.current = playing;
   }, [playing]);
+
+  useEffect(() => {
+    posRef.current = pos;
+  }, [pos]);
 
   useEffect(() => {
     mediaKindRef.current = media?.kind ?? null;
@@ -336,6 +341,9 @@ export default function App() {
         setLockAxis((a) => (a === 'time' ? 'none' : 'time'));
       } else if (key === 'y') {
         setLockAxis((a) => (a === 'pitch' ? 'none' : 'pitch'));
+      } else if (key === 'delete' || key === 'backspace') {
+        e.preventDefault();
+        deleteNote();
       } else if ((e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -347,7 +355,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editing, undo, redo]);
+  }, [editing, undo, redo, deleteNote]);
 
   const saveReference = useCallback(() => {
     if (!editableNotes || !effRef) return;
@@ -358,13 +366,52 @@ export default function App() {
       effRef.frames.hop,
       editableNotes,
     );
-    const blob = new Blob([JSON.stringify(out, null, 2)], {
-      type: 'application/json',
-    });
+    const text = JSON.stringify(out, null, 2);
+    const suggestedName = `${effRef.source.replace(/\.\w+$/, '')}.ref.json`;
+
+    // Prefer the File System Access API (a native "Save As" dialog). It's
+    // available in Chromium; fall back to a plain download elsewhere.
+    type Writable = {
+      write(d: BlobPart): Promise<void>;
+      close(): Promise<void>;
+    };
+    type FileHandle = { createWritable(): Promise<Writable> };
+    type PickerWindow = Window & {
+      showSaveFilePicker?: (opts: {
+        suggestedName: string;
+        types: Array<{ description: string; accept: Record<string, string[]> }>;
+      }) => Promise<FileHandle>;
+    };
+    // SAFETY: showSaveFilePicker is a Chromium File System Access API not in
+    // the DOM lib; we type it minimally and feature-detect before calling.
+    const picker = (window as PickerWindow).showSaveFilePicker;
+    if (picker) {
+      picker
+        .call(window, {
+          suggestedName,
+          types: [
+            {
+              description: 'Karaoke reference',
+              accept: { 'application/json': ['.json'] },
+            },
+          ],
+        })
+        .then((handle) => handle.createWritable())
+        .then((w) => w.write(text).then(() => w.close()))
+        .catch((err) => {
+          if ((err as Error)?.name !== 'AbortError') {
+            setError(`Save failed: ${String(err)}`);
+          }
+        });
+      return;
+    }
+
+    // Fallback: download to the browser's default location.
+    const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${effRef.source.replace(/\.\w+$/, '')}.ref.json`;
+    a.download = suggestedName;
     a.click();
     URL.revokeObjectURL(url);
   }, [editableNotes, effRef]);
@@ -484,6 +531,29 @@ export default function App() {
     // Leave the diagnostic as-is: with the RAF loop stopped it freezes on the
     // last captured values, which is what we want to read while paused.
   }, [cancelCountdown]);
+
+  // Spacebar toggles playback (works in and out of edit mode). Reads
+  // pos/playing from refs so it doesn't re-attach on every frame.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (playingRef.current) stop();
+        else void play(posRef.current);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stop, play]);
 
   // Seek: jump to song position t; if playing, rebase the clock so the
   // playhead follows the slider.
