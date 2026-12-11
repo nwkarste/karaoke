@@ -185,9 +185,16 @@ Then:
 
 Both reach the same server, so the session (queue, play/pause) is shared. The
 server must be reachable from the host and the phones on your LAN (bind
-`0.0.0.0`, open the firewall for both ports). Without `--https-port`, the
-server is a single listener (plain HTTP, or HTTPS if only `--ssl-certfile` is
-given).
+`0.0.0.0`, and open **both** ports in the server's firewall — e.g. on
+Ubuntu):
+
+```sh
+sudo ufw allow 8000/tcp    # phones
+sudo ufw allow 8443/tcp    # host
+```
+
+Without `--https-port`, the server is a single listener (plain HTTP, or HTTPS
+if only `--ssl-certfile` is given) — open just that one port.
 
 ## Library use
 
