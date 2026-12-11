@@ -346,3 +346,29 @@ def test_session_reorder_queue(tmp_path):
         ws.send_json({"cmd": "restart"})
         state = ws.receive_json()["state"]
         assert state["queue"] == ["c", "b"]
+
+
+def test_session_remove_from_queue(tmp_path):
+    client = _client(tmp_path)
+    with client.websocket_connect("/ws/session/TEST") as ws:
+        ws.receive_json()  # join state
+        # Queue three songs: "a" becomes current, "b" and "c" line up behind.
+        ws.send_json({"cmd": "queue", "songId": "a"})
+        ws.receive_json()
+        ws.send_json({"cmd": "queue", "songId": "b"})
+        ws.receive_json()
+        ws.send_json({"cmd": "queue", "songId": "c"})
+        state = ws.receive_json()["state"]
+        assert state["current"] == "a"
+        assert state["queue"] == ["b", "c"]
+        # Remove "b" from the queue.
+        ws.send_json({"cmd": "remove_from_queue", "songId": "b"})
+        state = ws.receive_json()["state"]
+        assert state["queue"] == ["c"]
+        # Removing a song not in the queue is a no-op — no broadcast. A
+        # subsequent valid command (restart) triggers one; the queue is
+        # unchanged, proving the no-op was dropped.
+        ws.send_json({"cmd": "remove_from_queue", "songId": "z"})
+        ws.send_json({"cmd": "restart"})
+        state = ws.receive_json()["state"]
+        assert state["queue"] == ["c"]

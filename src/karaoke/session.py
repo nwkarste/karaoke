@@ -66,6 +66,12 @@ class Session:
                 s.queue = list(queue)
                 return True
             return False
+        if cmd == "remove_from_queue" and song_id:
+            # Remove the first occurrence of the song from the queue.
+            if song_id in s.queue:
+                s.queue.remove(song_id)
+                return True
+            return False
         if cmd == "skip":
             if s.queue:
                 s.current = s.queue.pop(0)

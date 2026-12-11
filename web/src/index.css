@@ -976,6 +976,28 @@ button.primary.dirty {
   font-size: 14px;
 }
 
+.phone-queue-remove {
+  margin-left: auto;
+  margin-right: 2px;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: transparent;
+  color: #8b95a5;
+  font-size: 18px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.phone-queue-remove:active {
+  background: #3b1d24;
+  color: #f87171;
+}
+
 .phone-empty {
   color: #8b95a5;
   font-size: 14px;

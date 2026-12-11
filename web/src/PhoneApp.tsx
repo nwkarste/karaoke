@@ -296,6 +296,14 @@ export function PhoneApp() {
                 onPointerDown={(e) => onQueuePointerDown(e, id)}
               >
                 {songName(songs, id)}
+                <button
+                  className="phone-queue-remove"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => send('remove_from_queue', id)}
+                  aria-label="Remove from queue"
+                >
+                  ×
+                </button>
                 <span className="phone-queue-handle">⠿</span>
               </li>
             ))}
