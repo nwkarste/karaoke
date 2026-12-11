@@ -1,0 +1,88 @@
+"""Command-line interface: karaoke extract SONG [options]."""
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+
+def _cmd_extract(args: argparse.Namespace) -> int:
+    from .extract import extract
+    from .plot import plot_reference
+
+    song = Path(args.song)
+    if not song.exists():
+        print(f"error: {song} not found", file=sys.stderr)
+        return 1
+
+    out = Path(args.out) if args.out else song.with_suffix(".ref.json")
+    ref = extract(
+        song,
+        model=args.model,
+        voicing_threshold=args.voicing,
+        separate=not args.no_separate,
+        save_vocals=args.vocals_out,
+        on_progress=print,
+    )
+    ref.save(out)
+    print(f"wrote {out}  ({len(ref.notes)} notes, {ref.duration:.1f}s)")
+
+    if args.plot:
+        png = Path(args.plot) if args.plot != "auto" else out.with_suffix(".png")
+        plot_reference(ref, str(png))
+        print(f"wrote {png}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="karaoke", description="Karaoke pitch-reference tooling"
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    ex = sub.add_parser("extract", help="extract vocal pitches from a song")
+    ex.add_argument("song", help="input song file (mp3/wav/flac/...)")
+    ex.add_argument(
+        "-o",
+        "--out",
+        default=None,
+        help="output reference .json (default: <song>.ref.json)",
+    )
+    ex.add_argument(
+        "--model",
+        choices=["tiny", "small", "medium", "large", "full"],
+        default="small",
+        help="CREPE model capacity (default: small)",
+    )
+    ex.add_argument(
+        "--no-separate",
+        action="store_true",
+        help="treat the input as vocal-only (a-cappella)",
+    )
+    ex.add_argument(
+        "--vocals-out",
+        default=None,
+        help="also save the separated vocal stem (.wav)",
+    )
+    ex.add_argument(
+        "--voicing",
+        type=float,
+        default=0.5,
+        help="voicing probability threshold (default: 0.5)",
+    )
+    ex.add_argument(
+        "--plot",
+        nargs="?",
+        const="auto",
+        default=None,
+        help="save a pitch-curve preview PNG (optionally to a path)",
+    )
+    ex.set_defaults(func=_cmd_extract)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

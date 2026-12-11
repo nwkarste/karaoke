@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "karaoke"
+version = "0.1.0"
+description = "Extract vocal pitch references from songs for karaoke scoring"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+    "librosa",
+    "soundfile",
+]
+
+[project.optional-dependencies]
+extract = ["demucs", "crepe"]
+plot = ["matplotlib"]
+dev = ["pytest"]
+
+[project.scripts]
+karaoke = "karaoke.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

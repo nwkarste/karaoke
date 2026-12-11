@@ -1,0 +1,96 @@
+"""Reference extraction pipeline: song -> Reference."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from .notes import segment_notes
+from .postprocess import fix_octaves, gate_voicing, median_filter
+from .refio import Reference
+
+Progress = Callable[[str], None]
+
+
+def _noop(msg: str) -> None:
+    pass
+
+
+def extract(
+    path: str | Path,
+    *,
+    model: str = "small",
+    voicing_threshold: float = 0.5,
+    separate: bool = True,
+    save_vocals: str | Path | None = None,
+    on_progress: Progress = _noop,
+) -> Reference:
+    """Extract a pitch reference from a song file.
+
+    Pipeline: load -> (Demucs vocal separation) -> CREPE pitch detection
+    -> voicing gate / median filter / octave fix -> note segmentation.
+
+    Args:
+        path: input song (mp3/wav/flac/...).
+        model: CREPE model capacity — "tiny", "small" (default), "medium",
+            "large", or "full".
+        voicing_threshold: voicing probability below which frames are
+            treated as unvoiced.
+        separate: run Demucs vocal separation (disable for a-cappella).
+        save_vocals: if given, also write the separated vocal stem here.
+        on_progress: callback for status lines.
+
+    Returns:
+        A Reference with per-frame f0 and segmented notes.
+    """
+    import librosa
+    import soundfile as sf
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(path)
+
+    def progress(msg: str) -> None:
+        on_progress(msg)
+
+    # 1. load & resample
+    y, _ = librosa.load(str(path), sr=44100, mono=True)
+    progress(f"loaded {path.name} ({len(y) / 44100:.1f}s @ 44.1 kHz)")
+
+    # 2. vocal separation
+    if separate:
+        from .separate import separate_vocals
+
+        progress("separating vocals (demucs) — the slow step…")
+        vocals, sr = separate_vocals(str(path))
+    else:
+        vocals, sr = y, 44100
+
+    if save_vocals is not None:
+        sf.write(str(save_vocals), vocals, sr)
+        progress(f"wrote {save_vocals}")
+
+    # 3. pitch detection
+    from .pitch import detect_pitch
+
+    progress(f"detecting pitch (crepe:{model})…")
+    f0, voice, hop = detect_pitch(vocals, sr=sr, model=model)
+
+    # 4. post-processing
+    f0, voice = gate_voicing(f0, voice, voicing_threshold)
+    f0 = median_filter(f0, k=5)
+    f0 = fix_octaves(f0)
+
+    # 5. note segmentation
+    notes = segment_notes(f0, hop)
+    progress(f"segmented {len(notes)} notes")
+
+    return Reference(
+        source=path.name,
+        sample_rate=sr,
+        f0=f0.astype(np.float32),
+        voice=voice.astype(np.float32),
+        hop=hop,
+        notes=notes,
+    )
