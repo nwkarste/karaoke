@@ -199,17 +199,24 @@ export default function App() {
     };
   }, []);
 
-  // Load the backing track whenever a server song (with a track) is loaded;
-  // clear it for local files / the demo / songs without a track.
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    if (serverSong?.has_track && serverUrl) {
-      track.load(trackUrl(serverUrl, serverSong.id));
-    } else {
+  // Load (or clear) the backing track for a song, resolving once it's ready.
+  // Awaiting this (in loadSongAsync) is what lets the first Play start audio
+  // instead of hitting a track that hasn't been loaded yet.
+  const loadTrackFor = useCallback(
+    (song: Song | null): Promise<void> => {
+      const track = trackRef.current;
+      if (!track) return Promise.resolve();
+      if (song?.has_track && serverUrl) {
+        track.load(trackUrl(serverUrl, song.id));
+        return track.whenReady().catch(() => {
+          /* load errors surface via track.onError */
+        });
+      }
       track.clear();
-    }
-  }, [serverSong, serverUrl]);
+      return Promise.resolve();
+    },
+    [serverUrl],
+  );
 
   const cancelCountdown = useCallback(() => {
     if (countdownTimerRef.current !== null) {
@@ -234,8 +241,9 @@ export default function App() {
       setSelected([]);
       setServerSong(null);
       setError(null);
+      void loadTrackFor(null);
     },
-    [cancelCountdown],
+    [cancelCountdown, loadTrackFor],
   );
 
   const handleLoadFile = useCallback(
@@ -276,23 +284,25 @@ export default function App() {
           loadRef(song.reference);
           setServerSong(song);
           setError(null);
+          void loadTrackFor(song);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
-    [serverUrl, loadRef],
+    [serverUrl, loadRef, loadTrackFor],
   );
 
   // Like loadSong, but returns a promise (so a session can defer a play until
-  // the song is loaded).
+  // the song is loaded). Awaits the backing track so the caller can play it.
   const loadSongAsync = useCallback(
     (id: string) =>
-      getSong(serverUrl, id).then((song) => {
+      getSong(serverUrl, id).then(async (song) => {
         loadRef(song.reference);
         setServerSong(song);
         setError(null);
+        await loadTrackFor(song);
         return song;
       }),
-    [serverUrl, loadRef],
+    [serverUrl, loadRef, loadTrackFor],
   );
 
   // Push the currently-loaded (local) reference to the server as a new song.
@@ -304,10 +314,11 @@ export default function App() {
           setServerSong(song);
           setSongs((list) => [...list, song]);
           setError(null);
+          void loadTrackFor(song);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
-    [ref, serverUrl],
+    [ref, serverUrl, loadTrackFor],
   );
 
   // Remove the currently-loaded server song from the database.
@@ -321,9 +332,10 @@ export default function App() {
         setSongs((list) => list.filter((s) => s.id !== serverSong.id));
         setServerSong(null);
         setError(null);
+        void loadTrackFor(null);
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, [serverSong, serverUrl]);
+  }, [serverSong, serverUrl, loadTrackFor]);
 
   // Upload a backing-track file for the current server song.
   const handleUploadTrack = useCallback(
@@ -336,11 +348,12 @@ export default function App() {
         setServerSong(updated);
         setSongs((list) => list.map((s) => (s.id === updated.id ? updated : s)));
         setError(null);
+        void loadTrackFor(updated);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [serverSong, serverUrl],
+    [serverSong, serverUrl, loadTrackFor],
   );
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
