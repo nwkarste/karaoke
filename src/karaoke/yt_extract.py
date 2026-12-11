@@ -86,36 +86,22 @@ def _ytdlp(*args: str) -> str:
     return res.stdout
 
 
-def _parse_duration(s: str) -> float:
-    """Parse a yt-dlp duration string into seconds.
+def _get_info(url: str) -> dict[str, Any]:
+    """Fetch the video's metadata as a dict (via ``yt-dlp -J``).
 
-    ``yt-dlp --get-duration`` emits a human-readable string, not a number:
-    ``"90"`` (plain seconds), ``"3:18"`` (M:SS), or ``"1:02:33"`` (H:MM:SS).
+    One call yields ``title``, ``uploader``, and ``duration`` (seconds),
+    avoiding the version-specific ``--get-*`` options — e.g. ``--get-uploader``
+    doesn't exist in every yt-dlp build, and ``--get-duration`` returns a
+    human-readable ``"3:18"`` string rather than a number. The JSON ``duration``
+    is a plain number of seconds.
     """
-    s = s.strip()
-    if not s:
-        raise ValueError("empty duration")
-    if s.isdigit():
-        return float(s)
-    parts = s.split(":")
-    if len(parts) not in (2, 3):
-        raise ValueError(f"unrecognized duration: {s!r}")
-    total = 0.0
-    for p in parts:
-        total = total * 60 + float(p)
-    return total
+    import json
 
-
-def _get_duration(url: str) -> float:
-    """The video's duration in seconds (via yt-dlp)."""
-    return _parse_duration(_ytdlp("--get-duration", url))
-
-
-def _get_meta(url: str) -> tuple[str, str]:
-    """The video's (title, uploader) as (title, artist)."""
-    title = _ytdlp("--get-title", url).strip()
-    artist = _ytdlp("--get-uploader", url).strip()
-    return title, artist
+    out = _ytdlp("-J", url)
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError as e:
+        raise RuntimeError(f"yt-dlp -J returned non-JSON output: {e}") from e
 
 
 class YouTubeExtractor:
@@ -162,8 +148,10 @@ class YouTubeExtractor:
         mp3_path: str | None = None
         inst_path: str | None = None
         try:
-            # 1. duration gate (<= 10 minutes).
-            duration = _get_duration(job.url)
+            # 1. metadata (title, artist, duration) in one yt-dlp call.
+            info = _get_info(job.url)
+            # 2. duration gate (<= 10 minutes).
+            duration = float(info.get("duration") or 0.0)
             if duration > MAX_DURATION_S:
                 job.status = "error"
                 job.error = (
@@ -171,8 +159,8 @@ class YouTubeExtractor:
                     f"{MAX_DURATION_S:.0f}s (10 min) are supported"
                 )
                 return
-            # 2. title/artist from the video metadata.
-            job.title, job.artist = _get_meta(job.url)
+            job.title = info.get("title")
+            job.artist = info.get("uploader") or info.get("channel")
             # 3. download + convert to mp3.
             mp3_path = str(self.workdir / f"{job.id}.mp3")
             _ytdlp("-x", "--audio-format", "mp3", "-o", mp3_path, job.url)
