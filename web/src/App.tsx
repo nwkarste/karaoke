@@ -624,17 +624,31 @@ export default function App() {
     inGestureRef.current = false;
   }, []);
 
-  const handleNotesChange = useCallback((notes: RefNote[]) => {
-    // One history entry per gesture: push the pre-drag state on the first
-    // change, then just update for the rest of the drag.
-    const prev = editableNotesRef.current;
-    if (prev && !inGestureRef.current) {
-      inGestureRef.current = true;
-      setPast((p) => [...p, prev]);
-      setFuture([]);
-    }
-    setEditableNotes(notes);
-  }, []);
+  const handleNotesChange = useCallback(
+    (notes: RefNote[]) => {
+      // The strip operates in DISPLAY space (octave-adjusted); convert back
+      // to the canonical register here — otherwise a drag at transpose != 0
+      // would store already-transposed notes and the display would apply
+      // the shift a second time.
+      if (transpose !== 0) {
+        const factor = Math.pow(2, transpose / 12);
+        notes = notes.map((n) => {
+          const midi = n.midi - transpose;
+          return { ...n, f0: n.f0 / factor, midi, name: midiToName(midi) };
+        });
+      }
+      // One history entry per gesture: push the pre-drag state on the first
+      // change, then just update for the rest of the drag.
+      const prev = editableNotesRef.current;
+      if (prev && !inGestureRef.current) {
+        inGestureRef.current = true;
+        setPast((p) => [...p, prev]);
+        setFuture([]);
+      }
+      setEditableNotes(notes);
+    },
+    [transpose],
+  );
 
   const handleGestureEnd = useCallback(() => {
     inGestureRef.current = false;
