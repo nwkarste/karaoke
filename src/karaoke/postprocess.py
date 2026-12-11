@@ -169,7 +169,9 @@ def fill_gaps(
         if abs(c_right - c_left) > max_cents:
             continue  # real pitch change
         gap = e - s
-        cents = np.linspace(c_left, c_right, gap)
+        # gap+2 points so the endpoints are the bounding frames themselves;
+        # take the interior gap points, so no frame duplicates its neighbor.
+        cents = np.linspace(c_left, c_right, gap + 2)[1:-1]
         f0[s:e] = 440.0 * 2 ** (cents / 1200.0)
         voice[s:e] = 0.5  # conservative: interpolated, not measured
     return f0, voice

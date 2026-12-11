@@ -104,6 +104,20 @@ def test_fill_gaps_bridges_short_gap_same_pitch():
     assert (out_voice[10:15] == 0.5).all()
 
 
+def test_fill_gaps_interior_points_do_not_duplicate_bounds():
+    # A rising gap (50 cents, within the 50-cent limit): the interpolated
+    # frames must sit strictly between the bounding frames, not duplicate
+    # them (gap+2 linspace interior points).
+    hi = 220.0 * 2 ** (50 / 1200)  # 50 cents above 220 Hz
+    f0 = np.array([220.0] * 6 + [0.0] * 4 + [hi] * 6)
+    voice = np.array([0.9] * 6 + [0.0] * 4 + [0.9] * 6)
+    out_f0, _ = fill_gaps(f0, voice, hop=0.01)
+    gap = out_f0[6:10]
+    # Strictly increasing across the gap, bounded by the neighbors.
+    assert (np.diff(gap) > 0).all()
+    assert gap[0] > 220.0 and gap[-1] < hi
+
+
 def test_fill_gaps_leaves_long_gap():
     # 500 ms gap is a real pause -> untouched.
     f0 = np.array([219.0] * 10 + [0.0] * 50 + [219.0] * 10)
