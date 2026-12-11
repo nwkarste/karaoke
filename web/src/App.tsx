@@ -639,6 +639,9 @@ export default function App() {
           setServerSong(song);
           // Refresh the song list so the edited title/artist show in the picker.
           setSongs((list) => list.map((s) => (s.id === song.id ? song : s)));
+          // Update the in-memory reference so exiting edit mode shows the
+          // saved notes, not the stale pre-edit reference.
+          setRef(song.reference);
           setError(null);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
@@ -677,6 +680,7 @@ export default function App() {
         })
         .then((handle) => handle.createWritable())
         .then((w) => w.write(text).then(() => w.close()))
+        .then(() => setRef(out))
         .catch((err) => {
           if ((err as Error)?.name !== 'AbortError') {
             setError(`Save failed: ${String(err)}`);
@@ -693,6 +697,7 @@ export default function App() {
     a.download = suggestedName;
     a.click();
     URL.revokeObjectURL(url);
+    setRef(out);
   }, [editableNotes, effRef, serverSong, serverUrl, editTitle, editArtist]);
 
   // Open the mic once; reuse it across play/pause so restart is instant.
