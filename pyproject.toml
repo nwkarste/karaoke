@@ -21,7 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 extract = ["demucs", "crepe", "tensorflow"]
 plot = ["matplotlib"]
-dev = ["pytest"]
+serve = ["fastapi", "uvicorn[standard]"]
+dev = ["pytest", "fastapi", "uvicorn[standard]", "httpx"]
 
 [project.scripts]
 karaoke = "karaoke.cli:main"

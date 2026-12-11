@@ -1,0 +1,146 @@
+"""Tests for the FastAPI + SQLite reference server."""
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from karaoke.server import connect, create_app, slugify, unique_slug  # noqa: E402
+
+
+def _sample_ref(duration: float = 10.0) -> dict:
+    return {
+        "version": 1,
+        "source": "test.mp3",
+        "sampleRate": 44100,
+        "frames": {"hop": 0.01, "f0": [440.0, 0.0], "voice": [0.9, 0.0]},
+        "notes": [
+            {"i": 0, "start": 0.0, "end": 0.5, "f0": 440.0, "midi": 69, "name": "A4"}
+        ],
+        "duration": duration,
+    }
+
+
+def _client(tmp_path) -> TestClient:
+    return TestClient(create_app(tmp_path / "test.db"))
+
+
+def test_slugify():
+    assert slugify("The Killers", "Mr. Brightside") == "the-killers-mr-brightside"
+    assert slugify("", "Hello, World!") == "hello-world"
+    assert slugify() == "reference"
+    assert slugify("   ", "   ") == "reference"
+    assert slugify("A  B", "C  D") == "a-b-c-d"
+
+
+def test_unique_slug_collision(tmp_path):
+    conn = connect(tmp_path / "t.db")
+    try:
+        assert unique_slug(conn, "A", "B") == "a-b"
+        conn.execute(
+            'INSERT INTO "references" '
+            "(id, title, artist, duration, created_at, updated_at, data) "
+            "VALUES ('a-b', 'B', 'A', 0, 'x', 'x', '{}')"
+        )
+        conn.commit()
+        assert unique_slug(conn, "A", "B") == "a-b-2"
+        assert unique_slug(conn, "C", "D") == "c-d"
+    finally:
+        conn.close()
+
+
+def test_crud_roundtrip(tmp_path):
+    client = _client(tmp_path)
+
+    # Create.
+    r = client.post(
+        "/api/references",
+        json={
+            "title": "Mr. Brightside",
+            "artist": "The Killers",
+            "reference": _sample_ref(),
+        },
+    )
+    assert r.status_code == 201, r.text
+    song = r.json()
+    assert song["id"] == "the-killers-mr-brightside"
+    assert song["title"] == "Mr. Brightside"
+    assert song["artist"] == "The Killers"
+    assert song["duration"] == 10.0
+    assert song["reference"]["notes"][0]["name"] == "A4"
+    assert song["created_at"] == song["updated_at"]
+    sid = song["id"]
+
+    # List (no reference blob, sorted by artist/title).
+    r = client.get("/api/references")
+    assert r.status_code == 200
+    songs = r.json()
+    assert len(songs) == 1
+    assert songs[0]["id"] == sid
+    assert "reference" not in songs[0]
+
+    # Get (with reference blob).
+    r = client.get(f"/api/references/{sid}")
+    assert r.status_code == 200
+    got = r.json()
+    assert got["reference"]["notes"][0]["f0"] == 440.0
+    assert got["reference"]["frames"]["hop"] == 0.01
+
+    # Update (changes duration).
+    r = client.put(
+        f"/api/references/{sid}",
+        json={
+            "title": "Mr. Brightside",
+            "artist": "The Killers",
+            "reference": _sample_ref(duration=12.5),
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["duration"] == 12.5
+
+    # 404s for unknown ids.
+    assert client.get("/api/references/nope").status_code == 404
+    assert (
+        client.put(
+            "/api/references/nope",
+            json={"title": "X", "reference": _sample_ref()},
+        ).status_code
+        == 404
+    )
+    assert client.delete("/api/references/nope").status_code == 404
+
+    # Delete.
+    assert client.delete(f"/api/references/{sid}").status_code == 204
+    assert client.get(f"/api/references/{sid}").status_code == 404
+    assert client.get("/api/references").json() == []
+
+
+def test_slug_collision_via_api(tmp_path):
+    client = _client(tmp_path)
+    for _ in range(3):
+        r = client.post(
+            "/api/references",
+            json={
+                "title": "Same Song",
+                "artist": "Same Artist",
+                "reference": _sample_ref(),
+            },
+        )
+        assert r.status_code == 201, r.text
+    ids = sorted(s["id"] for s in client.get("/api/references").json())
+    assert ids == [
+        "same-artist-same-song",
+        "same-artist-same-song-2",
+        "same-artist-same-song-3",
+    ]
+
+
+def test_validation_rejects_empty_title(tmp_path):
+    client = _client(tmp_path)
+    r = client.post(
+        "/api/references",
+        json={"title": "", "artist": "X", "reference": _sample_ref()},
+    )
+    assert r.status_code == 422

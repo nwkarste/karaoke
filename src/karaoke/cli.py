@@ -46,6 +46,29 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from .server import create_app, init_db
+
+    try:
+        import uvicorn
+    except ModuleNotFoundError:
+        print(
+            "error: missing module 'uvicorn'. "
+            "Install the server dependencies with: pip install 'karaoke[serve]'",
+            file=sys.stderr,
+        )
+        return 1
+
+    init_db(args.db)
+    app = create_app(args.db)
+    print(
+        f"serving karaoke references on http://{args.host}:{args.port} "
+        f"(db: {args.db})"
+    )
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="karaoke", description="Karaoke pitch-reference tooling"
@@ -105,6 +128,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="save a pitch-curve preview PNG (optionally to a path)",
     )
     ex.set_defaults(func=_cmd_extract)
+
+    sv = sub.add_parser(
+        "serve", help="serve stored references over HTTP (FastAPI + SQLite)"
+    )
+    sv.add_argument("--db", default="karaoke.db", help="SQLite database path")
+    sv.add_argument("--host", default="127.0.0.1", help="bind address")
+    sv.add_argument("--port", type=int, default=8000, help="bind port")
+    sv.set_defaults(func=_cmd_serve)
 
     args = parser.parse_args(argv)
     return args.func(args)

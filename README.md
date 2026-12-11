@@ -7,6 +7,9 @@ Karaoke pitch tooling (see [DESIGN.md](DESIGN.md)):
 - **M1 — live app** (React + TypeScript + Vite, in [`web/`](web/)): sing into
   your mic and see your live pitch against the saved reference, in the
   browser. No server, no build step beyond `vite`.
+- **Reference server** (FastAPI + SQLite): store `reference.json` files in a
+  database and serve them over HTTP, so the same song library is reachable
+  from any machine that can reach the server.
 
 ## Setup
 
@@ -80,6 +83,53 @@ pitch detector** (McLeod Pitch Method, `src/pitch/pyin.ts`) → rolling buffer
 (`src/live.ts`) → canvas strip (`src/components/PitchStrip.tsx`). The
 `reference.json` contract is the same file the Python extractor writes.
 
+## Reference server (FastAPI + SQLite)
+
+Store references in a SQLite database and serve them over HTTP, so the same
+song library is reachable from any machine that can reach the server. The
+reference payload is stored verbatim (the same `reference.json` the extractor
+writes and the web app parses); `title`/`artist`/`duration` are mirrored as
+columns for listing and search, and the slug `id` is derived from
+artist+title.
+
+```sh
+pip install --no-build-isolation -e ".[serve]"   # fastapi + uvicorn
+karaoke serve --db karaoke.db --host 127.0.0.1 --port 8000
+```
+
+API:
+
+| Method   | Path                     | Description                                  |
+| -------- | ------------------------ | -------------------------------------------- |
+| `GET`    | `/api/references`        | list songs (id, title, artist, duration, ts) |
+| `GET`    | `/api/references/{id}`   | fetch a song including its `reference` JSON  |
+| `POST`   | `/api/references`        | create a song (slug auto-generated)          |
+| `PUT`    | `/api/references/{id}`   | update a song's metadata + reference         |
+| `DELETE` | `/api/references/{id}`   | delete a song                                |
+
+Create/update body: `{ "title", "artist", "reference": { ...reference.json... } }`.
+
+If `web/dist` exists (after `npm run build`), the server also serves the built
+web app at `/`, so one process hosts both the API and the UI.
+
+Schema (SQLite):
+
+```sql
+CREATE TABLE "references" (
+  id          TEXT    PRIMARY KEY,  -- slug, e.g. "the-killers-mr-brightside"
+  title       TEXT    NOT NULL,
+  artist      TEXT    NOT NULL DEFAULT '',
+  duration    REAL    NOT NULL,
+  created_at  TEXT    NOT NULL,     -- ISO 8601 UTC
+  updated_at  TEXT    NOT NULL,     -- ISO 8601 UTC
+  data        TEXT    NOT NULL      -- the full reference.json
+);
+```
+
+> **CORS:** origins are configurable via `KARAOKE_CORS_ORIGINS`
+> (comma-separated). The default `*` is for local development; restrict it in
+> production.
+
 ## Library use
 
 ```python
@@ -102,7 +152,8 @@ src/karaoke/
                   spectral + heuristic octave correction
   notes.py        note segmentation
   extract.py      the pipeline
-  cli.py          `karaoke extract`
+  server.py       FastAPI + SQLite reference server
+  cli.py          `karaoke extract` / `karaoke serve`
 tests/            numpy-only tests (no torch needed)
 web/              M1 live app (React + TS + Vite; see its README)
 ```
