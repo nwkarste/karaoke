@@ -535,8 +535,9 @@ function draw(
     ctx.stroke();
   }
 
-  // Playhead.
-  if (running) {
+  // Playhead: always shown while running, and also while editing so you can
+  // see the position (and paste notes there) while paused.
+  if (running || editing) {
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
