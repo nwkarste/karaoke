@@ -166,6 +166,7 @@ export default function App() {
       setPlaying(false);
       setFinished(true);
     };
+    track.onError = (msg) => setError(msg);
     trackRef.current = track;
     return () => {
       track.dispose();
