@@ -341,14 +341,9 @@ button.primary.dirty {
   font-weight: 600;
 }
 
-/* The next upcoming line. */
-.lyrics-line.next {
-  color: #e5e9f2;
-  background: #161f2c;
-  font-weight: 600;
-}
-
-.lyrics-line.next::before {
+/* Amber-arrow marker: the current active line, or — during a gap — the
+   next upcoming line. */
+.lyrics-line.indicator::before {
   content: '▸';
   display: inline-block;
   margin-right: 8px;

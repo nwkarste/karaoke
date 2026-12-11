@@ -265,15 +265,16 @@ export default function App() {
     return result;
   }, [pos, displayLyrics]);
 
-  // Index of the next upcoming lyric line (-1 if none). The first line that
-  // hasn't started yet; the current line (which covers pos) necessarily
-  // started, so it never appears here.
-  const nextLyricIdx = useMemo(() => {
+  // Index of the lyric line to mark with the amber arrow: the currently
+  // active line, or — during a gap (e.g. an instrumental) — the next upcoming
+  // line (the first one not yet started).
+  const markedLyricIdx = useMemo(() => {
+    if (currentLyricIdx >= 0) return currentLyricIdx;
     for (let i = 0; i < displayLyrics.length; i++) {
       if (displayLyrics[i].start > pos) return i;
     }
     return -1;
-  }, [pos, displayLyrics]);
+  }, [currentLyricIdx, pos, displayLyrics]);
 
   // The performance is complete once the playhead passes the later of the last
   // note's end and the last lyric's end. The final score is shown at that point
@@ -1500,7 +1501,7 @@ export default function App() {
                     'lyrics-line' +
                     (i === currentLyricIdx ? ' current' : '') +
                     (i < currentLyricIdx ? ' past' : '') +
-                    (i === nextLyricIdx ? ' next' : '')
+                    (i === markedLyricIdx ? ' indicator' : '')
                   }
                 >
                   {line.text}
