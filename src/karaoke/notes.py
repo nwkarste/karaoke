@@ -1,6 +1,7 @@
 """Note segmentation from a per-frame f0 track."""
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterator
 
 import numpy as np
@@ -9,6 +10,12 @@ from numpy.lib.stride_tricks import sliding_window_view
 from .refio import Note
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+# Recent-context window for the split decision (frames). ~250 ms at the
+# default 10 ms hop — long enough to track a sustained note, short enough
+# to stay O(1) per frame (the track is already median-smoothed, so a
+# sustained note's recent median is its pitch).
+SPAN_WINDOW = 25
 
 
 def hz_to_midi(hz: float) -> int:
@@ -25,27 +32,32 @@ def _find_spans(f0: np.ndarray, cents_threshold: float) -> list[tuple[int, int]]
     """Split voiced frames into note spans.
 
     A note continues while its frames stay within `cents_threshold` of the
-    note's running median; a voiced gap (f0 == 0) always ends a note.
+    median of the last `SPAN_WINDOW` frames (a bounded recent context —
+    equivalent to the whole-span median for a sustained note, but O(1) per
+    frame instead of O(k) with a growing list); a voiced gap (f0 == 0)
+    always ends a note.
     """
     spans: list[tuple[int, int]] = []
     start: int | None = None
-    cur: list[float] = []
+    win: deque[float] = deque()
     for t in range(len(f0)):
         if f0[t] > 0:
-            if start is None:
-                start = t
-                cur = [f0[t]]
-            else:
-                cur.append(f0[t])
-                ref = float(np.median(cur))
+            win.append(float(f0[t]))
+            if len(win) > SPAN_WINDOW:
+                win.popleft()
+            if start is not None:
+                ref = float(np.median(list(win)))
                 if abs(1200.0 * np.log2(f0[t] / ref)) > cents_threshold:
                     spans.append((start, t))
                     start = t
-                    cur = [f0[t]]
+                    win.clear()
+                    win.append(float(f0[t]))
+            else:
+                start = t
         elif start is not None:
             spans.append((start, t))
             start = None
-            cur = []
+            win.clear()
     if start is not None:
         spans.append((start, len(f0)))
     return spans
