@@ -15,7 +15,9 @@ import json
 import os
 import re
 import sqlite3
-from collections.abc import Iterator
+import threading
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -69,8 +71,13 @@ _MIGRATIONS = [
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:
-    """Open a connection (WAL mode) and ensure the schema exists."""
-    conn = sqlite3.connect(str(db_path))
+    """Open a connection (WAL mode) and ensure the schema exists.
+
+    ``check_same_thread=False`` so a single app-wide connection can be used
+    from FastAPI's thread pool — the caller must serialize access (see the
+    lock in ``create_app``).
+    """
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.executescript(CREATE_TABLE)  # no-op if the table already exists
@@ -370,8 +377,20 @@ def upsert_song(
 
 
 def create_app(db_path: str | Path) -> FastAPI:
-    app = FastAPI(title="Karaoke references", version="1")
+    # One connection for the whole app: connect() runs the schema check +
+    # migrations every call, which is 4+ round-trips per request on a large
+    # DB. The lock serializes access (FastAPI runs sync endpoints on a
+    # thread pool; a sqlite3 connection is not safe for concurrent use).
     db_file = Path(db_path)
+    db_conn = connect(db_file)
+    db_lock = threading.Lock()
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        db_conn.close()
+
+    app = FastAPI(title="Karaoke references", version="1", lifespan=_lifespan)
 
     # The web app is often served from a different origin than the API (the
     # Vite dev server, or a separate static host). Origins are configurable
@@ -386,11 +405,8 @@ def create_app(db_path: str | Path) -> FastAPI:
     )
 
     def get_db() -> Iterator[sqlite3.Connection]:
-        conn = connect(db_file)
-        try:
-            yield conn
-        finally:
-            conn.close()
+        with db_lock:
+            yield db_conn
 
     def fetch(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
         row = _resolve_row(conn, ref_id)
