@@ -71,6 +71,23 @@ export function PhoneApp() {
   // Close the socket on unmount.
   useEffect(() => () => sessionRef.current?.close(), []);
 
+  // Mobile browsers kill the WebSocket when the tab is backgrounded and may
+  // not fire `onclose` on resume. Nudge a reconnect whenever the page becomes
+  // visible/focused again (a no-op if the connection is already healthy).
+  useEffect(() => {
+    if (!joinedCode) return;
+    const nudge = () => sessionRef.current?.reconnect();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') nudge();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', nudge);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', nudge);
+    };
+  }, [joinedCode]);
+
   const join = () => {
     const c = code.trim().toUpperCase();
     if (!c) return;

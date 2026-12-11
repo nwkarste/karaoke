@@ -30,6 +30,10 @@ export class Session {
   private ws: WebSocket | null = null;
   private cb: SessionCallbacks;
   private _open = false;
+  private _serverUrl: string | null = null;
+  private _closed = false; // true only after an intentional close()
+  private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private _reconnectAttempts = 0;
 
   constructor(code: string, cb: SessionCallbacks) {
     this.code = code;
@@ -40,17 +44,59 @@ export class Session {
     return this._open;
   }
 
+  /**
+   * (Re)establish the connection. Safe to call again after a drop — it tears
+   * down any stale socket and opens a fresh one. The server re-sends the
+   * current session state on (re)join.
+   */
   connect(serverUrl: string): void {
+    this._serverUrl = serverUrl;
+    this._closed = false;
+    this._teardownSocket();
+    this._reconnectAttempts = 0;
+    this._openSocket();
+  }
+
+  /** Force a reconnect now (e.g. when the page becomes visible again). */
+  reconnect(): void {
+    if (this._closed || !this._serverUrl) return;
+    const stale =
+      this.ws !== null && this.ws.readyState !== WebSocket.OPEN;
+    if (this._open && !stale) return; // healthy connection
+    this._clearReconnectTimer();
+    this._open = false;
+    this._openSocket();
+  }
+
+  /** Send a command (e.g. "queue", "play", "pause", "restart", "skip"). */
+  send(cmd: string, songId?: string): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(songId ? { cmd, songId } : { cmd }));
+    }
+  }
+
+  /** Intentionally close; stops any automatic reconnection. */
+  close(): void {
+    this._closed = true;
+    this._clearReconnectTimer();
+    this._teardownSocket();
+    this._open = false;
+  }
+
+  private _openSocket(): void {
+    if (!this._serverUrl) return;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(sessionWsUrl(serverUrl, this.code));
+      ws = new WebSocket(sessionWsUrl(this._serverUrl, this.code));
     } catch (e) {
       this.cb.onError?.(String(e));
+      this._scheduleReconnect();
       return;
     }
     this.ws = ws;
     ws.onopen = () => {
       this._open = true;
+      this._reconnectAttempts = 0;
       this.cb.onOpen?.();
     };
     ws.onmessage = (ev) => {
@@ -64,20 +110,14 @@ export class Session {
     ws.onclose = () => {
       this._open = false;
       this.cb.onClose?.();
+      this._scheduleReconnect();
     };
     ws.onerror = () => {
       this.cb.onError?.('session connection failed');
     };
   }
 
-  /** Send a command (e.g. "queue", "play", "pause", "restart", "skip"). */
-  send(cmd: string, songId?: string): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(songId ? { cmd, songId } : { cmd }));
-    }
-  }
-
-  close(): void {
+  private _teardownSocket(): void {
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
@@ -86,6 +126,25 @@ export class Session {
       this.ws.close();
       this.ws = null;
     }
-    this._open = false;
+  }
+
+  private _clearReconnectTimer(): void {
+    if (this._reconnectTimer !== null) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+  }
+
+  // On an unexpected close, retry with exponential backoff (1s, 2s, 4s, …
+  // capped at 10s). This recovers from mobile browsers killing the socket
+  // when the tab is backgrounded, and from transient network drops.
+  private _scheduleReconnect(): void {
+    if (this._closed || this._reconnectTimer !== null) return;
+    const delay = Math.min(1000 * 2 ** this._reconnectAttempts, 10000);
+    this._reconnectAttempts += 1;
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      if (!this._closed) this._openSocket();
+    }, delay);
   }
 }
