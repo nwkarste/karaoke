@@ -18,7 +18,6 @@ import type { PitchPoint } from './live';
 import { LivePitch } from './live';
 import {
   buildReference,
-  demoReference,
   loadReferenceFile,
   midiToHz,
   midiToName,
@@ -993,7 +992,6 @@ export default function App() {
         onCountdownPlay={() => startCountdown(pos)}
         onSeek={seek}
         onLoadFile={handleLoadFile}
-        onLoadDemo={() => loadRef(demoReference())}
         showDiag={showDiag}
         onToggleDiag={setShowDiag}
         transpose={transpose}

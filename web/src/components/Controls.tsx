@@ -15,7 +15,6 @@ interface Props {
   onCountdownPlay: () => void;
   onSeek: (t: number) => void;
   onLoadFile: (file: File) => void;
-  onLoadDemo: () => void;
   showDiag: boolean;
   onToggleDiag: (v: boolean) => void;
   transpose: number;
@@ -69,7 +68,6 @@ export function Controls({
   onCountdownPlay,
   onSeek,
   onLoadFile,
-  onLoadDemo,
   showDiag,
   onToggleDiag,
   transpose,
@@ -139,9 +137,6 @@ export function Controls({
           title={editing ? 'Stop editing' : 'Edit the note bar'}
         >
           {editing ? '✓ Done editing' : '✎ Edit notes'}
-        </button>
-        <button onClick={onLoadDemo} disabled={playing || counting}>
-          Demo phrase
         </button>
         <label className="diag-toggle">
           <input
