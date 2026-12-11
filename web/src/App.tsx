@@ -33,8 +33,18 @@ import {
   type Song,
 } from './api';
 import { AudioTrack } from './audio/track';
+import { Session, type SessionState } from './session';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
+
+/** A short, unambiguous code for joining a session (no 0/O, 1/I, etc.). */
+function genSessionCode(): string {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let c = '';
+  for (let i = 0; i < 4; i++)
+    c += chars[Math.floor(Math.random() * chars.length)];
+  return c;
+}
 
 /** Maps the mic's AudioContext clock onto song position. */
 interface Clock {
@@ -80,6 +90,8 @@ export default function App() {
   const [lockAxis, setLockAxis] = useState<'none' | 'time' | 'pitch'>('none');
   const [past, setPast] = useState<RefNote[][]>([]);
   const [future, setFuture] = useState<RefNote[][]>([]);
+  const [sessionCode, setSessionCode] = useState<string | null>(null);
+  const [sessionState, setSessionState] = useState<SessionState | null>(null);
 
   const pointsRef = useRef<PitchPoint[]>([]);
   const scorePointsRef = useRef<PitchPoint[]>([]); // never pruned; for scoring
@@ -99,6 +111,11 @@ export default function App() {
   const levelRef = useRef(0);
   const inGestureRef = useRef(false);
   const editableNotesRef = useRef<RefNote[] | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  const reconCurrentRef = useRef<string | null>(null);
+  const reconPlayingRef = useRef(false);
+  const reconRestartRef = useRef(0);
+  const loadingSongRef = useRef(false);
   const [diag, setDiag] = useState<DiagnosticsData>({
     active: false,
     chunks: 0,
@@ -254,6 +271,19 @@ export default function App() {
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
+    [serverUrl, loadRef],
+  );
+
+  // Like loadSong, but returns a promise (so a session can defer a play until
+  // the song is loaded).
+  const loadSongAsync = useCallback(
+    (id: string) =>
+      getSong(serverUrl, id).then((song) => {
+        loadRef(song.reference);
+        setServerSong(song);
+        setError(null);
+        return song;
+      }),
     [serverUrl, loadRef],
   );
 
@@ -670,6 +700,95 @@ export default function App() {
     seek(0);
   }, [seek]);
 
+  // --- Jackbox-style session: the server is the source of truth; the host
+  // reconciles state into real playback, and controls send commands so phones
+  // see the change. With no session, controls act locally (M1 mode). ---
+
+  const handleSessionState = useCallback(
+    (st: SessionState) => {
+      setSessionState(st);
+      // current -> load the song (deferring any play until it's loaded).
+      if (st.current !== reconCurrentRef.current) {
+        reconCurrentRef.current = st.current;
+        if (st.current) {
+          loadingSongRef.current = true;
+          loadSongAsync(st.current)
+            .catch((err) =>
+              setError(err instanceof Error ? err.message : String(err)),
+            )
+            .then(() => {
+              loadingSongRef.current = false;
+              if (reconPlayingRef.current && !playingRef.current) {
+                void play(0);
+              }
+            });
+        }
+      }
+      // playing -> play/pause.
+      if (st.playing !== reconPlayingRef.current) {
+        reconPlayingRef.current = st.playing;
+        if (st.playing) {
+          if (!loadingSongRef.current) void play(posRef.current);
+          // else deferred to the loadSongAsync.then above
+        } else {
+          stop();
+        }
+      }
+      // restart -> seek to start.
+      if (st.restart_seq > reconRestartRef.current) {
+        reconRestartRef.current = st.restart_seq;
+        restart();
+      }
+    },
+    [loadSongAsync, play, stop, restart],
+  );
+
+  const stopSession = useCallback(() => {
+    sessionRef.current?.close();
+    sessionRef.current = null;
+    setSessionCode(null);
+    setSessionState(null);
+  }, []);
+
+  const startSession = useCallback(() => {
+    if (!serverUrl) return;
+    stopSession();
+    const code = genSessionCode();
+    const s = new Session(code, {
+      onState: handleSessionState,
+      onError: (m) => setError(m),
+    });
+    s.connect(serverUrl);
+    sessionRef.current = s;
+    setSessionCode(code);
+    setSessionState(null);
+    reconCurrentRef.current = null;
+    reconPlayingRef.current = false;
+    reconRestartRef.current = 0;
+  }, [serverUrl, handleSessionState, stopSession]);
+
+  // Close the session on unmount.
+  useEffect(() => () => sessionRef.current?.close(), []);
+
+  const doPlay = useCallback(() => {
+    if (sessionRef.current) sessionRef.current.send('play');
+    else void play(posRef.current);
+  }, [play]);
+  const doStop = useCallback(() => {
+    if (sessionRef.current) sessionRef.current.send('pause');
+    else stop();
+  }, [stop]);
+  const doRestart = useCallback(() => {
+    if (sessionRef.current) sessionRef.current.send('restart');
+    else restart();
+  }, [restart]);
+  const doSkip = useCallback(() => {
+    if (sessionRef.current) sessionRef.current.send('skip');
+  }, []);
+  const doQueue = useCallback((id: string) => {
+    if (sessionRef.current) sessionRef.current.send('queue', id);
+  }, []);
+
   // Start a 3-second countdown, then play from song position `from`.
   const startCountdown = useCallback(
     (from: number) => {
@@ -723,9 +842,10 @@ export default function App() {
         playing={playing}
         countdown={countdown}
         pos={pos}
-        onPlay={() => void play(pos)}
-        onStop={stop}
-        onRestart={restart}
+        onPlay={doPlay}
+        onStop={doStop}
+        onRestart={doRestart}
+        onSkip={doSkip}
         onCountdownPlay={() => startCountdown(pos)}
         onSeek={seek}
         onLoadFile={handleLoadFile}
@@ -743,6 +863,12 @@ export default function App() {
         songs={songs}
         serverSongId={serverSong?.id ?? null}
         onLoadSong={loadSong}
+        onQueueSong={doQueue}
+        sessionCode={sessionCode}
+        sessionQueue={sessionState?.queue ?? []}
+        sessionCurrent={sessionState?.current ?? null}
+        onStartSession={startSession}
+        onStopSession={stopSession}
         onCreateSong={handleCreateSong}
         onDeleteSong={handleDeleteSong}
         serverSongHasTrack={serverSong?.has_track ?? false}

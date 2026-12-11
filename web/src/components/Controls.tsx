@@ -35,6 +35,13 @@ interface Props {
   editing: boolean;
   onStartEditing: () => void;
   onStopEditing: () => void;
+  sessionCode: string | null;
+  sessionQueue: string[];
+  sessionCurrent: string | null;
+  onStartSession: () => void;
+  onStopSession: () => void;
+  onQueueSong: (id: string) => void;
+  onSkip: () => void;
 }
 
 function fmt(t: number): string {
@@ -81,6 +88,13 @@ export function Controls({
   editing,
   onStartEditing,
   onStopEditing,
+  sessionCode,
+  sessionQueue,
+  sessionCurrent,
+  onStartSession,
+  onStopSession,
+  onQueueSong,
+  onSkip,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const trackFileRef = useRef<HTMLInputElement>(null);
@@ -92,6 +106,13 @@ export function Controls({
   const counting = countdown !== null;
   // A local (non-server) reference can be pushed to the server as a new song.
   const canCreateSong = !!ref && serverSongId === null && !!serverUrl;
+  const songName = (id: string | null): string => {
+    if (!id) return '—';
+    const s = songs.find((x) => x.id === id);
+    if (!s) return id;
+    return s.artist ? `${s.artist} — ${s.title}` : s.title;
+  };
+  const sessionActive = sessionCode !== null;
 
   return (
     <div className="controls">
@@ -193,7 +214,11 @@ export function Controls({
         <button onClick={onLoadSongs} disabled={!serverUrl}>
           Load songs
         </button>
-        <SongPicker songs={songs} value={serverSongId} onSelect={onLoadSong} />
+        <SongPicker
+          songs={songs}
+          value={sessionActive ? sessionCurrent : serverSongId}
+          onSelect={sessionActive ? onQueueSong : onLoadSong}
+        />
         {serverSongId !== null && (
           <button
             onClick={onDeleteSong}
@@ -214,6 +239,28 @@ export function Controls({
             title="Push this local reference to the server as a new song"
           >
             + New song
+          </button>
+        )}
+      </div>
+      <div className="row session-row">
+        {sessionActive ? (
+          <>
+            <span className="session-code">📡 {sessionCode}</span>
+            <span className="session-hint">
+              Join from a phone: open this page with <code>#/phone</code>
+            </span>
+            {sessionQueue.length > 0 && (
+              <span className="session-queue">
+                Up next: {sessionQueue.map(songName).join(' · ')}
+              </span>
+            )}
+            <button onClick={onStopSession} disabled={playing || counting}>
+              Leave session
+            </button>
+          </>
+        ) : (
+          <button onClick={onStartSession} disabled={!serverUrl}>
+            📡 Start session
           </button>
         )}
       </div>
@@ -252,6 +299,13 @@ export function Controls({
           title="Restart from the beginning"
         >
           ⏮ Restart
+        </button>
+        <button
+          onClick={onSkip}
+          disabled={!sessionActive || counting}
+          title="Skip to the next queued song"
+        >
+          ⏭ Skip
         </button>
         <button
           className="primary"

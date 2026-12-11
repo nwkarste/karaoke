@@ -259,3 +259,59 @@ def test_track_endpoints_404_for_unknown(tmp_path):
         == 404
     )
     assert client.delete("/api/references/nope/track").status_code == 404
+
+
+def test_session_join_and_broadcast(tmp_path):
+    client = _client(tmp_path)
+    with client.websocket_connect("/ws/session/TEST") as ws1:
+        # Joining sends the initial (empty) state.
+        assert ws1.receive_json() == {
+            "type": "state",
+            "state": {
+                "current": None,
+                "playing": False,
+                "queue": [],
+                "restart_seq": 0,
+            },
+        }
+        # Queue a song: with no current song, it becomes current.
+        ws1.send_json({"cmd": "queue", "songId": "a"})
+        assert ws1.receive_json()["state"]["current"] == "a"
+        # Queue a second: it lines up behind the current song.
+        ws1.send_json({"cmd": "queue", "songId": "b"})
+        assert ws1.receive_json()["state"]["queue"] == ["b"]
+        # A second client joins and sees the same state.
+        with client.websocket_connect("/ws/session/TEST") as ws2:
+            # Joining sends ONE state message reflecting the session so far.
+            joined = ws2.receive_json()["state"]
+            assert joined["current"] == "a"
+            assert joined["queue"] == ["b"]
+            # Skip promotes the first queued song to current (both see it).
+            ws2.send_json({"cmd": "skip"})
+            assert ws1.receive_json()["state"]["current"] == "b"
+            assert ws2.receive_json()["state"]["queue"] == []
+            # Restart bumps restart_seq for both members.
+            ws1.send_json({"cmd": "restart"})
+            assert ws1.receive_json()["state"]["restart_seq"] == 1
+            assert ws2.receive_json()["state"]["restart_seq"] == 1
+            # Play sets playing for both.
+            ws2.send_json({"cmd": "play"})
+            assert ws1.receive_json()["state"]["playing"] is True
+            assert ws2.receive_json()["state"]["playing"] is True
+
+
+def test_session_isolates_by_code(tmp_path):
+    client = _client(tmp_path)
+    with client.websocket_connect("/ws/session/AAA") as wa, client.websocket_connect(
+        "/ws/session/BBB"
+    ) as wb:
+        wa.receive_json()  # join state
+        wb.receive_json()  # join state
+        # AAA queues "x": it becomes AAA's current song.
+        wa.send_json({"cmd": "queue", "songId": "x"})
+        assert wa.receive_json()["state"]["current"] == "x"
+        # BBB queues "y": it becomes BBB's current song — independent of AAA,
+        # proving the sessions are isolated. (We don't receive on the other
+        # socket — a silent connection would block forever.)
+        wb.send_json({"cmd": "queue", "songId": "y"})
+        assert wb.receive_json()["state"]["current"] == "y"

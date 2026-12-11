@@ -141,6 +141,27 @@ CREATE TABLE "references" (
 > (comma-separated). The default `*` is for local development; restrict it in
 > production.
 
+## Sessions (Jackbox-style)
+
+Share a karaoke session between the **host** (the singer's machine, which
+plays the backing track + mic) and one or more **phone remotes**, the way
+Jackbox shares a game between a console and players' phones.
+
+- The host opens the main page and clicks **📡 Start session**; a short code
+  appears on screen.
+- Each phone opens the same server URL with `#/phone` (e.g.
+  `https://<ip>:8443/#/phone`), types the code, and joins. Phones share the
+  song library (same searchable picker) and can **queue songs** and control
+  playback: **play/pause, restart, skip**.
+- The server is the source of truth for the session state (current song,
+  playing, queue) over a WebSocket (`/ws/session/{code}`); the host reconciles
+  state into real playback, and every client sees the same queue.
+- The main page also shows the queue ("Up next") and a **Skip** button; the
+  first song you queue becomes the current one, the rest line up behind it.
+
+No new server flags are needed — sessions ride on the existing
+`karaoke serve` process.
+
 ## Library use
 
 ```python

@@ -20,10 +20,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from .session import SessionManager, parse_command
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS "references" (
@@ -261,6 +270,33 @@ def create_app(db_path: str | Path) -> FastAPI:
         if row is None:
             raise HTTPException(status_code=404, detail="reference not found")
         return row
+
+    # Jackbox-style sessions: a shared, server-authoritative state channel
+    # between the host (the singer's machine) and phone remotes. Any member
+    # can send a command; the server applies it and broadcasts the new state
+    # to everyone. The host reconciles state into real playback.
+    sessions = SessionManager()
+
+    @app.websocket("/ws/session/{code}")
+    async def ws_session(ws: WebSocket, code: str):
+        await ws.accept()
+        sess = sessions.get(code)
+        sess.members.add(ws)
+        try:
+            # Send the current state on join.
+            await ws.send_text(
+                json.dumps({"type": "state", "state": sess.state.to_dict()})
+            )
+            while True:
+                text = await ws.receive_text()
+                cmd, song_id = parse_command(text)
+                if cmd and sess.apply(cmd, song_id):
+                    await sess.broadcast()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            sess.members.discard(ws)
+            sessions.drop_if_empty(code)
 
     @app.get("/api/references")
     def list_references(db: sqlite3.Connection = Depends(get_db)):
