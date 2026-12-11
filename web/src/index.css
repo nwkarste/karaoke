@@ -449,6 +449,32 @@ button.primary:hover:not(:disabled) {
   font-weight: 600;
 }
 
+.editbar-meta {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.editbar-artist,
+.editbar-title {
+  padding: 6px 10px;
+  font-size: 14px;
+  border: 1px solid #333a45;
+  border-radius: 8px;
+  background: #12161c;
+  color: inherit;
+}
+
+.editbar-artist {
+  flex: 1;
+  min-width: 120px;
+}
+
+.editbar-title {
+  flex: 2;
+  min-width: 160px;
+}
+
 /* --- Session (host) --- */
 .session-row {
   align-items: center;

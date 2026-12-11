@@ -87,6 +87,8 @@ export default function App() {
   const [serverSong, setServerSong] = useState<Song | null>(null);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editArtist, setEditArtist] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
   const [lockAxis, setLockAxis] = useState<'none' | 'time' | 'pitch'>('none');
   const [past, setPast] = useState<RefNote[][]>([]);
@@ -360,13 +362,15 @@ export default function App() {
   const startEditing = useCallback(() => {
     if (!effRef) return;
     setEditableNotes(effRef.notes.map((n) => ({ ...n })));
+    setEditTitle(serverSong?.title ?? effRef.source.replace(/\.\w+$/, ''));
+    setEditArtist(serverSong?.artist ?? '');
     setSelected([]);
     setLockAxis('none');
     setPast([]);
     setFuture([]);
     inGestureRef.current = false;
     setEditing(true);
-  }, [effRef]);
+  }, [effRef, serverSong]);
 
   const stopEditing = useCallback(() => {
     setEditing(false);
@@ -486,11 +490,12 @@ export default function App() {
       effRef.frames.hop,
       editableNotes,
     );
-    // If the reference came from the server, save it back there.
+    // If the reference came from the server, save it back there (with the
+    // possibly-edited title/artist).
     if (serverSong && serverUrl) {
       saveSong(serverUrl, serverSong.id, {
-        title: serverSong.title,
-        artist: serverSong.artist,
+        title: editTitle.trim() || serverSong.title,
+        artist: editArtist.trim(),
         reference: out,
       })
         .then((song) => {
@@ -501,7 +506,8 @@ export default function App() {
       return;
     }
     const text = JSON.stringify(out, null, 2);
-    const suggestedName = `${effRef.source.replace(/\.\w+$/, '')}.ref.json`;
+    const baseName = editTitle.trim() || effRef.source.replace(/\.\w+$/, '');
+    const suggestedName = `${baseName}.ref.json`;
 
     // Prefer the File System Access API (a native "Save As" dialog). It's
     // available in Chromium; fall back to a plain download elsewhere.
@@ -548,7 +554,7 @@ export default function App() {
     a.download = suggestedName;
     a.click();
     URL.revokeObjectURL(url);
-  }, [editableNotes, effRef, serverSong, serverUrl]);
+  }, [editableNotes, effRef, serverSong, serverUrl, editTitle, editArtist]);
 
   // Open the mic once; reuse it across play/pause so restart is instant.
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
@@ -944,6 +950,10 @@ export default function App() {
           onDelete={deleteNote}
           onAdd={addNote}
           onSave={saveReference}
+          title={editTitle}
+          artist={editArtist}
+          onTitleChange={setEditTitle}
+          onArtistChange={setEditArtist}
         />
       )}
       <Readout refNote={refNote} latest={latest} now={pos} />

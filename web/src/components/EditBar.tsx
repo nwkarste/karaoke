@@ -8,6 +8,10 @@ interface Props {
   onDelete: () => void;
   onAdd: () => void;
   onSave: () => void;
+  title: string;
+  artist: string;
+  onTitleChange: (v: string) => void;
+  onArtistChange: (v: string) => void;
 }
 
 /** Toolbar shown while editing the note bar. */
@@ -21,9 +25,29 @@ export function EditBar({
   onDelete,
   onAdd,
   onSave,
+  title,
+  artist,
+  onTitleChange,
+  onArtistChange,
 }: Props) {
   return (
     <div className="editbar">
+      <div className="editbar-meta">
+        <input
+          className="editbar-artist"
+          type="text"
+          placeholder="Artist"
+          value={artist}
+          onChange={(e) => onArtistChange(e.target.value)}
+        />
+        <input
+          className="editbar-title"
+          type="text"
+          placeholder="Song title"
+          value={title}
+          onChange={(e) => onTitleChange(e.target.value)}
+        />
+      </div>
       <button onClick={onAdd}>＋ Add note</button>
       <button onClick={onDelete} disabled={!hasSelection}>
         🗑 Delete
