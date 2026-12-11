@@ -171,10 +171,26 @@ export default function App() {
     setDiag((d) => ({ ...d, active: false }));
   }, [cancelCountdown]);
 
+  // Seek: jump to song position t; if playing, rebase the clock so the
+  // playhead follows the slider.
+  const seek = useCallback(
+    (t: number) => {
+      const cap = captureRef.current;
+      if (cap) clockRef.current = { captureTime: cap.time, song: t };
+      setPos(t);
+    },
+    [],
+  );
+
+  // Jump to the start, keeping the current playing/paused state (seek rebases
+  // the clock when the mic is open; a running loop keeps playing, a paused
+  // state stays paused). Clear the previous pass's pitch points so the strip
+  // starts fresh.
   const restart = useCallback(() => {
-    setPos(0);
-    void play(0);
-  }, [play]);
+    pointsRef.current = [];
+    setLatest(null);
+    seek(0);
+  }, [seek]);
 
   // Start a 3-second countdown, then play from song position `from`.
   const startCountdown = useCallback(
@@ -198,17 +214,6 @@ export default function App() {
       }, 1000);
     },
     [ref, cancelCountdown, play],
-  );
-
-  // Seek: jump to song position t; if playing, rebase the clock so the
-  // playhead follows the slider.
-  const seek = useCallback(
-    (t: number) => {
-      const cap = captureRef.current;
-      if (cap) clockRef.current = { captureTime: cap.time, song: t };
-      setPos(t);
-    },
-    [],
   );
 
   // Close the mic and clean up on unmount.
