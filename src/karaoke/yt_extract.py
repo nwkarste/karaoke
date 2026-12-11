@@ -15,20 +15,20 @@ Requires ``yt-dlp`` (and ``ffmpeg`` for the mp3 conversion) on the server.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import logging
 import os
+from pathlib import Path
 import queue
 import re
 import subprocess
 import tempfile
 import threading
 import time
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlunparse, urlparse
+import uuid
 
 log = logging.getLogger("karaoke.yt_extract")
 
