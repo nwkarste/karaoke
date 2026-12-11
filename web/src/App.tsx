@@ -16,6 +16,7 @@ import { Score } from './components/Score';
 import { MicCapture } from './audio/mic';
 import { displayNotesToCanonical } from './editMode';
 import type { PitchPoint } from './live';
+import { currentLyricIndex, markedLyricIndex } from './lyrics';
 import { LivePitch } from './live';
 import {
   buildReference,
@@ -254,28 +255,18 @@ export default function App() {
 
   // Index of the lyric line covering the current position (-1 if none).
   // Used to highlight the current line and to auto-scroll.
-  const currentLyricIdx = useMemo(() => {
-    if (displayLyrics.length === 0) return -1;
-    // Return the LAST line whose [start, end) covers pos. Auto-captions often
-    // have overlapping ranges, so the most recent line (the one being sung)
-    // wins — not the first match, which would lag a line behind.
-    let result = -1;
-    for (let i = 0; i < displayLyrics.length; i++) {
-      if (pos >= displayLyrics[i].start && pos < displayLyrics[i].end) result = i;
-    }
-    return result;
-  }, [pos, displayLyrics]);
+  const currentLyricIdx = useMemo(
+    () => currentLyricIndex(displayLyrics, pos),
+    [displayLyrics, pos],
+  );
 
   // Index of the lyric line to mark with the amber arrow: the currently
   // active line, or — during a gap (e.g. an instrumental) — the next upcoming
   // line (the first one not yet started).
-  const markedLyricIdx = useMemo(() => {
-    if (currentLyricIdx >= 0) return currentLyricIdx;
-    for (let i = 0; i < displayLyrics.length; i++) {
-      if (displayLyrics[i].start > pos) return i;
-    }
-    return -1;
-  }, [currentLyricIdx, pos, displayLyrics]);
+  const markedLyricIdx = useMemo(
+    () => markedLyricIndex(displayLyrics, pos, currentLyricIdx),
+    [displayLyrics, pos, currentLyricIdx],
+  );
 
   // The performance is complete once the playhead passes the later of the last
   // note's end and the last lyric's end. The final score is shown at that point
