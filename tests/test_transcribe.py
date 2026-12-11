@@ -31,7 +31,7 @@ def _install_fake_faster_whisper(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None):
+        def transcribe(self, path, language=None, temperature=None):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
@@ -92,7 +92,7 @@ def _install_fake_faster_whisper_with_music(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None):
+        def transcribe(self, path, language=None, temperature=None):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
@@ -129,7 +129,7 @@ def _install_fake_faster_whisper_with_long_line(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None):
+        def transcribe(self, path, language=None, temperature=None):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
@@ -158,7 +158,7 @@ def _install_fake_faster_whisper_with_noise(monkeypatch):
         def __init__(self, size, device=None, compute_type=None):
             self.size = size
 
-        def transcribe(self, path, language=None):
+        def transcribe(self, path, language=None, temperature=None):
             return iter(segments), object()
 
     fake = types.SimpleNamespace(WhisperModel=_Model)
