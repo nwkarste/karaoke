@@ -315,6 +315,27 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
+.song-filter {
+  flex: 1;
+  min-width: 130px;
+  background: #141a23;
+  color: #e6e9ef;
+  border: 1px solid #2c3542;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+
+.song-sort {
+  flex: 0 0 auto;
+  background: #141a23;
+  color: #e6e9ef;
+  border: 1px solid #2c3542;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+
 .new-song {
   gap: 8px;
 }
