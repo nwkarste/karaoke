@@ -25,6 +25,28 @@ export function sessionWsUrl(serverUrl: string, code: string): string {
   return `${base}/ws/session/${encodeURIComponent(code)}`;
 }
 
+/** A short, unambiguous code for joining a session (no 0/O, 1/I, etc.). */
+export function genSessionCode(): string {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let c = '';
+  for (let i = 0; i < 4; i++)
+    c += chars[Math.floor(Math.random() * chars.length)];
+  return c;
+}
+
+/**
+ * Derive a sensible phone-join URL from the host's (HTTPS) server URL. Phones
+ * join over plain HTTP (no mic, so no self-signed cert is needed): switch the
+ * scheme to http and map the default HTTPS port (8443) to the default HTTP
+ * port (8000). The result is editable in the QR card.
+ */
+export function derivePhoneUrl(serverUrl: string): string {
+  return serverUrl
+    .trim()
+    .replace(/^https/i, 'http')
+    .replace(/:8443(?=\/|$)/, ':8000');
+}
+
 export class Session {
   readonly code: string;
   private ws: WebSocket | null = null;

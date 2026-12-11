@@ -42,31 +42,14 @@ import {
   type LyricLine,
 } from './api';
 import { AudioTrack } from './audio/track';
-import { Session, type SessionState } from './session';
+import {
+  derivePhoneUrl,
+  genSessionCode,
+  Session,
+  type SessionState,
+} from './session';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
-
-/** A short, unambiguous code for joining a session (no 0/O, 1/I, etc.). */
-function genSessionCode(): string {
-  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  let c = '';
-  for (let i = 0; i < 4; i++)
-    c += chars[Math.floor(Math.random() * chars.length)];
-  return c;
-}
-
-/**
- * Derive a sensible phone-join URL from the host's (HTTPS) server URL. Phones
- * join over plain HTTP (no mic, so no self-signed cert is needed): switch the
- * scheme to http and map the default HTTPS port (8443) to the default HTTP
- * port (8000). The result is editable in the QR card.
- */
-function derivePhoneUrl(serverUrl: string): string {
-  return serverUrl
-    .trim()
-    .replace(/^https/i, 'http')
-    .replace(/:8443(?=\/|$)/, ':8000');
-}
 
 /** Maps the mic's AudioContext clock onto song position. */
 interface Clock {
