@@ -138,6 +138,8 @@ export default function App() {
   const [editArtist, setEditArtist] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
   const [lockAxis, setLockAxis] = useState<'none' | 'time' | 'pitch'>('none');
+  // Copied notes for paste (their absolute positions); null if nothing copied.
+  const [noteClipboard, setNoteClipboard] = useState<RefNote[] | null>(null);
   // The edit state at the start of this editing session; used to detect
   // unsaved changes (isDirty) without wrapping every edit callback. A state
   // (not a ref) so that resetting it after a save re-runs the isDirty memo.
@@ -557,6 +559,9 @@ export default function App() {
     setPast([]);
     setFuture([]);
     inGestureRef.current = false;
+    // Clear any clipboard from a previous edit session (its notes have
+    // absolute positions that don't make sense for a different song).
+    setNoteClipboard(null);
     // Baseline for unsaved-change detection: the state we just seeded.
     setEditBaseline({
       notes: ref.notes,
@@ -596,6 +601,36 @@ export default function App() {
   const handleGestureEnd = useCallback(() => {
     inGestureRef.current = false;
   }, []);
+
+  // Copy the selected notes (their absolute positions) to a local clipboard.
+  const copyNotes = useCallback(() => {
+    if (!editableNotes || selected.length === 0) return;
+    setNoteClipboard(
+      selected
+        .map((i) => editableNotes[i])
+        .filter((n): n is RefNote => Boolean(n))
+        .sort((a, b) => a.start - b.start)
+        .map((n) => ({ ...n })),
+    );
+  }, [editableNotes, selected]);
+
+  // Paste the clipboard notes at the playhead: the first copied note's start
+  // lands on the current position, the rest keep their relative offsets.
+  const pasteNotes = useCallback(() => {
+    if (!editableNotes || !noteClipboard || noteClipboard.length === 0) return;
+    const firstStart = noteClipboard[0].start;
+    const offset = pos - firstStart;
+    const pasted = noteClipboard.map((n) => ({
+      ...n,
+      start: n.start + offset,
+      end: n.end + offset,
+    }));
+    handleNotesChange(
+      [...editableNotes, ...pasted].sort((a, b) => a.start - b.start),
+    );
+    handleGestureEnd();
+    setSelected([]);
+  }, [editableNotes, noteClipboard, pos, handleNotesChange, handleGestureEnd]);
 
   const handleSelectionChange = useCallback((sel: number[]) => {
     setSelected(sel);
@@ -720,11 +755,17 @@ export default function App() {
       } else if ((e.ctrlKey || e.metaKey) && key === 'y') {
         e.preventDefault();
         redo();
+      } else if ((e.ctrlKey || e.metaKey) && key === 'c') {
+        e.preventDefault();
+        copyNotes();
+      } else if ((e.ctrlKey || e.metaKey) && key === 'v') {
+        e.preventDefault();
+        pasteNotes();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editing, undo, redo, deleteNote]);
+  }, [editing, undo, redo, deleteNote, copyNotes, pasteNotes]);
 
   const saveReference = useCallback(() => {
     if (!editableNotes || !effRef) return;
@@ -1388,6 +1429,10 @@ export default function App() {
           onRedo={redo}
           onDelete={deleteNote}
           onAdd={addNote}
+          onCopy={copyNotes}
+          onPaste={pasteNotes}
+          canCopy={selected.length > 0}
+          canPaste={noteClipboard !== null && noteClipboard.length > 0}
           onSave={saveReference}
           onDone={stopEditing}
           dirty={isDirty}
