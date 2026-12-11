@@ -719,9 +719,10 @@ export default function App() {
           setServerSong(song);
           // Refresh the song list so the edited title/artist show in the picker.
           setSongs((list) => list.map((s) => (s.id === song.id ? song : s)));
-          // Update the in-memory reference so exiting edit mode shows the
-          // saved notes, not the stale pre-edit reference.
+          // Update the in-memory reference and lyrics so exiting edit mode
+          // shows the saved notes/lyrics, not the stale pre-edit versions.
           setRef(song.reference);
+          setLyrics(song.lyrics);
           setError(null);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
