@@ -900,19 +900,25 @@ export default function App() {
     [],
   );
 
-  // Jump to the start, keeping the current playing/paused state (seek rebases
-  // the clock when the mic is open; a running loop keeps playing, a paused
-  // state stays paused). Clear the previous pass's pitch points so the strip
-  // starts fresh.
+  // Jump to the start. If the song has finished, restart means play it again
+  // from the beginning; otherwise keep the current playing/paused state (seek
+  // rebases the clock when the mic is open; a running loop keeps playing, a
+  // paused state stays paused). Clears the previous pass's pitch points so the
+  // strip starts fresh.
   const restart = useCallback(() => {
     pointsRef.current = [];
     scorePointsRef.current = [];
     setLatest(null);
     setScore(null);
     lastScoreDiagRef.current = null;
+    const wasFinished = finished;
     setFinished(false);
-    seek(0);
-  }, [seek]);
+    if (wasFinished) {
+      void play(0);
+    } else {
+      seek(0);
+    }
+  }, [seek, play, finished]);
 
   // --- Jackbox-style session: the server is the source of truth; the host
   // reconciles state into real playback, and controls send commands so phones
