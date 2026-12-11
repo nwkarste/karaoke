@@ -13,14 +13,14 @@ import numpy as np
 
 
 def detect_pitch(
-    vocals: np.ndarray, sr: int = 44100, model: str = "small", step_ms: int = 10
+    vocals: np.ndarray, sr: int = 44100, model: str = "full", step_ms: int = 10
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Run CREPE on a mono vocal track.
 
     Args:
         vocals: float32 mono audio.
         sr: its sample rate (resampled to 16 kHz internally).
-        model: "tiny", "small", "medium", "large", or "full".
+        model: "tiny", "small", "medium", "large", or "full" (default: full).
         step_ms: hop between frames in milliseconds (default 10 → 100 fps).
 
     Returns:
