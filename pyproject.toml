@@ -4,6 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "karaoke"
+license = { text = "MIT" }
 version = "0.1.0"
 description = "Extract vocal pitch references from songs for karaoke scoring"
 # Upper bound: deps like numba (via librosa) and hmmlearn (via crepe)
