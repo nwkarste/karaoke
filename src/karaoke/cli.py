@@ -255,8 +255,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ex.add_argument(
         "--voicing",
         type=float,
-        default=0.5,
-        help="voicing probability threshold (default: 0.5; raise to drop more "
+        default=0.75,
+        help="voicing probability threshold (default: 0.75; raise to drop more "
         "low-confidence notes)",
     )
     ex.add_argument(

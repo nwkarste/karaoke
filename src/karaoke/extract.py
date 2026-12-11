@@ -27,7 +27,7 @@ def extract(
     path: str | Path,
     *,
     model: str = "full",
-    voicing_threshold: float = 0.5,
+    voicing_threshold: float = 0.75,
     separate: bool = True,
     save_vocals: str | Path | None = None,
     save_instrumental: str | Path | None = None,
@@ -47,8 +47,8 @@ def extract(
             quick/rough reference; "full" tracks quiet/noisy vocal stems far
             better, which matters for karaoke scoring.
         voicing_threshold: voicing probability below which frames are
-            treated as unvoiced. Raise it (e.g. 0.6) to drop more
-            low-confidence / superfluous notes.
+            treated as unvoiced. Raise it (e.g. 0.8) to drop more
+            low-confidence / superfluous notes. Default 0.75.
         separate: run Demucs vocal separation (disable for a-cappella).
         save_vocals: if given, also write the separated vocal stem here.
         save_instrumental: if given, also write the instrumental (vocals-
