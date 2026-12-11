@@ -10,6 +10,7 @@ export interface DiagnosticsData {
   workletError: string | null;
   level: number; // 0..1 RMS of the latest chunk
   last: PitchResult | null;
+  gate: { peak: number; threshold: number } | null;
 }
 
 /**
@@ -34,10 +35,15 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
   const wl = d.worklet
     ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s · pos ${d.worklet.pos}`
     : 'wl silent';
+  // gate = adaptive energy gate: open/closed + the RMS vs the threshold.
+  const gate =
+    d.gate && d.last
+      ? `gate ${d.last.rms >= d.gate.threshold ? 'open' : 'closed'} · rms ${d.last.rms.toFixed(3)} · thr ${d.gate.threshold.toFixed(3)}`
+      : 'gate —';
   return (
     <>
       <div className="diag">
-        mic: on · ctx {d.state} · {d.sampleRate}Hz · {wl} · {d.chunks} chunks · level {levelPct}% · {det}
+        mic: on · ctx {d.state} · {d.sampleRate}Hz · {wl} · {d.chunks} chunks · level {levelPct}% · {gate} · {det}
       </div>
       {d.workletError && (
         <div className="diag diag-err">⚠ worklet: {d.workletError}</div>

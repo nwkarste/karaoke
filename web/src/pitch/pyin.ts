@@ -27,6 +27,7 @@ export interface PitchResult {
   f0: number; // 0 when unvoiced
   voiced: boolean;
   clarity: number; // 0..1, how distinct the pitch is
+  rms: number; // RMS of the analyzed window (for downstream gating)
 }
 
 export const DEFAULT_PITCH: Omit<PitchParams, 'sampleRate'> = {
@@ -44,19 +45,20 @@ const MIN_RMS = 1e-4;
 export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
   const fs = p.sampleRate;
 
-  // Silence guard.
+  // RMS of the window (exposed for downstream gating) + silence guard.
   let energy = 0;
   for (let j = 0; j < x.length; j++) energy += x[j] * x[j];
-  if (Math.sqrt(energy / x.length) < MIN_RMS) {
-    return { f0: 0, voiced: false, clarity: 0 };
+  const rms = Math.sqrt(energy / x.length);
+  if (rms < MIN_RMS) {
+    return { f0: 0, voiced: false, clarity: 0, rms };
   }
 
   const tauMin = Math.max(2, Math.floor(fs / p.maxFreq));
   const tauMax = Math.min(x.length - 2, Math.ceil(fs / p.minFreq));
-  if (tauMax <= tauMin) return { f0: 0, voiced: false, clarity: 0 };
+  if (tauMax <= tauMin) return { f0: 0, voiced: false, clarity: 0, rms };
 
   const w = x.length - tauMax - 1; // correlation window width
-  if (w <= 0) return { f0: 0, voiced: false, clarity: 0 };
+  if (w <= 0) return { f0: 0, voiced: false, clarity: 0, rms };
 
   // Sliding energy E[k] = sum_{j=0}^{w-1} x[j+k]^2.
   const x2 = new Float32Array(x.length);
@@ -86,7 +88,7 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
     }
   }
 
-  if (nMax < MIN_CLARITY) return { f0: 0, voiced: false, clarity: 0 };
+  if (nMax < MIN_CLARITY) return { f0: 0, voiced: false, clarity: 0, rms };
 
   // Key maxima: local maxima of NSDF.
   const keyMaxima: number[] = [];
@@ -117,5 +119,5 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
     const delta = (xl - xr) / (2 * denom2);
     if (Math.abs(delta) < 1) tau += delta;
   }
-  return { f0: fs / tau, voiced: true, clarity: Math.min(1, nsdf[tauBest]) };
+  return { f0: fs / tau, voiced: true, clarity: Math.min(1, nsdf[tauBest]), rms };
 }

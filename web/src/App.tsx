@@ -49,6 +49,7 @@ export default function App() {
     workletError: null,
     level: 0,
     last: null,
+    gate: null,
   });
 
   const refNote = ref ? noteAt(ref, pos) : null;
@@ -135,6 +136,9 @@ export default function App() {
         workletError: cap.error,
         level: levelRef.current,
         last: liveRef.current?.last ?? null,
+        gate: liveRef.current
+          ? { peak: liveRef.current.peak, threshold: liveRef.current.threshold }
+          : null,
       });
       const pts = pointsRef.current;
       while (pts.length && pts[0].t < t - PRUNE_PAST) pts.shift();
