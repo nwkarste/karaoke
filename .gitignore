@@ -12,3 +12,4 @@ dist/
 *.db-shm
 karaoke.cert
 karaoke.key
+songs/
