@@ -1,23 +1,10 @@
 """Voicing gating, smoothing, and octave correction for raw f0 tracks."""
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import numpy as np
 from scipy.signal import medfilt
 
-
-def _runs(mask: np.ndarray) -> Iterator[tuple[int, int]]:
-    """Yield (start, end) index spans of contiguous True runs in mask."""
-    start = None
-    for t, v in enumerate(mask):
-        if v and start is None:
-            start = t
-        elif not v and start is not None:
-            yield start, t
-            start = None
-    if start is not None:
-        yield start, len(mask)
+from .util import runs
 
 
 def gate_voicing(
@@ -125,7 +112,7 @@ def median_filter(f0: np.ndarray, k: int = 5) -> np.ndarray:
     out = f0.copy()
     if k % 2 == 0:
         k += 1
-    for s, e in _runs(f0 > 0):
+    for s, e in runs(f0 > 0):
         if e - s >= 2:
             out[s:e] = medfilt(f0[s:e], k)
     return out
@@ -158,7 +145,7 @@ def fill_gaps(
         return f0, voice
     max_gap = max(1, int(round(max_gap_s / hop)))
     unvoiced = f0 <= 0
-    for s, e in _runs(unvoiced):
+    for s, e in runs(unvoiced):
         if e - s > max_gap:
             continue  # real pause
         left, right = s - 1, e
@@ -187,11 +174,11 @@ def fix_octaves(f0: np.ndarray) -> np.ndarray:
     """
     out = f0.copy()
     voiced = f0 > 0
-    runs = list(_runs(voiced))
-    if not runs:
+    voiced_runs = list(runs(voiced))
+    if not voiced_runs:
         return out
     prior = float(np.median(f0[voiced]))
-    for s, e in runs:
+    for s, e in voiced_runs:
         run = f0[s:e]
         m = float(np.median(run))
         best, best_d = m, abs(np.log2(m / prior))
@@ -257,7 +244,7 @@ def fix_octaves_spectral(
     # doesn't materialize a huge intermediate.
     idx = np.arange(nfft)[None, :]
     max_batch = 2048
-    for s, e in _runs(f0 > 0):
+    for s, e in runs(f0 > 0):
         if e - s < 5:
             continue
         acc = np.zeros(nspec)

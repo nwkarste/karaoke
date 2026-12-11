@@ -51,8 +51,10 @@ def transcribe(
 
     Args:
         path: Audio file (mp3/wav/...) or an in-memory numpy array (e.g. a
-            Demucs vocal stem). Passing the vocal stem (not the full mix)
-            avoids Whisper hallucinating lyrics over instrumental sections.
+            Demucs vocal stem). Both call sites transcribe the ORIGINAL mix;
+            instrumental hallucinations are handled by the filters below
+            (placeholder, over-long, no-alnum lines) plus the
+            filter_lyrics_by_notes cross-check in the caller.
         model_size: Whisper model size (``tiny``/``base``/``small``/
             ``medium``/``large``). Defaults to ``$KARAOKE_WHISPER_MODEL`` or
             ``"medium"``.

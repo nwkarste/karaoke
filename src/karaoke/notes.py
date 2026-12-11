@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterator
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 from .refio import Note
+from .util import runs
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -81,19 +81,6 @@ def _merge_short_spans(
     return out
 
 
-def _runs(mask: np.ndarray) -> Iterator[tuple[int, int]]:
-    """Yield (start, end) spans of contiguous True runs in mask."""
-    start = None
-    for t, v in enumerate(mask):
-        if v and start is None:
-            start = t
-        elif not v and start is not None:
-            yield start, t
-            start = None
-    if start is not None:
-        yield start, len(mask)
-
-
 def _smooth_for_segmentation(f0: np.ndarray, k: int) -> np.ndarray:
     """Median-filter f0 to remove vibrato, per voiced run.
 
@@ -104,7 +91,7 @@ def _smooth_for_segmentation(f0: np.ndarray, k: int) -> np.ndarray:
     """
     out = f0.copy()
     half = k // 2
-    for s, e in _runs(f0 > 0):
+    for s, e in runs(f0 > 0):
         run_len = e - s
         if run_len <= k:
             continue

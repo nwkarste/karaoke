@@ -18,7 +18,6 @@ import sqlite3
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .session import SessionManager, parse_command
+from .util import now_iso
 from .yt_extract import YouTubeExtractor
 
 # The table is created before _migrate runs (so a fresh DB has the new
@@ -164,11 +164,6 @@ def unique_slug(conn: sqlite3.Connection, artist: str, title: str) -> str:
         slug = f"{base}-{n}"
         n += 1
     return slug
-
-
-def _now_iso() -> str:
-    # timezone.utc (not datetime.UTC) for Python 3.10 compatibility.
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _duration_of(ref: dict[str, Any]) -> float:
@@ -306,7 +301,7 @@ def upsert_song(
     Used by the API create/update endpoints and by ``karaoke extract --db``.
     Updating without a ``track``/``lyrics`` leaves any existing one untouched.
     """
-    now = _now_iso()
+    now = now_iso()
     duration = _duration_of(reference)
     data = json.dumps(reference)
     lyrics_json = json.dumps(lyrics) if lyrics is not None else None
@@ -462,7 +457,7 @@ def create_app(db_path: str | Path) -> FastAPI:
     def create_reference(
         payload: SongPayload, db: sqlite3.Connection = Depends(get_db)
     ):
-        now = _now_iso()
+        now = now_iso()
         slug = unique_slug(db, payload.artist, payload.title)
         duration = _duration_of(payload.reference)
         lyrics_json = (
@@ -494,7 +489,7 @@ def create_app(db_path: str | Path) -> FastAPI:
         ref_id: str, payload: SongPayload, db: sqlite3.Connection = Depends(get_db)
     ):
         row = fetch(db, ref_id)  # 404 if missing
-        now = _now_iso()
+        now = now_iso()
         duration = _duration_of(payload.reference)
         # The lyrics are edited alongside the notes in the web app; persist them
         # when present. A payload without lyrics leaves the stored ones intact.
@@ -557,7 +552,7 @@ def create_app(db_path: str | Path) -> FastAPI:
         ref_id: str, payload: TrackPayload, db: sqlite3.Connection = Depends(get_db)
     ):
         row = fetch(db, ref_id)  # 404 if missing
-        now = _now_iso()
+        now = now_iso()
         db.execute(
             'UPDATE "references" SET track = ?, track_format = ?, updated_at = ? '
             "WHERE id = ?",
@@ -569,7 +564,7 @@ def create_app(db_path: str | Path) -> FastAPI:
     @app.delete("/api/references/{ref_id}/track", status_code=204)
     def delete_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
         row = fetch(db, ref_id)  # 404 if missing
-        now = _now_iso()
+        now = now_iso()
         db.execute(
             'UPDATE "references" SET track = NULL, track_format = NULL, '
             "updated_at = ? WHERE id = ?",

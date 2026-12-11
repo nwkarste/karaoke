@@ -15,20 +15,21 @@ Requires ``yt-dlp`` (and ``ffmpeg`` for the mp3 conversion) on the server.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import logging
 import os
-from pathlib import Path
 import queue
 import re
 import subprocess
 import tempfile
 import threading
 import time
-from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlunparse, urlparse
 import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+from .util import now_iso
 
 log = logging.getLogger("karaoke.yt_extract")
 
@@ -67,11 +68,6 @@ def strip_query(url: str) -> str:
     return urlunparse((p.scheme, p.netloc, p.path, p.params, query, ""))
 
 
-def _now_iso() -> str:
-    # timezone.utc (not datetime.UTC) for Python 3.10 compatibility.
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 @dataclass
 class ExtractJob:
     """A single YouTube->reference job and its progress."""
@@ -83,7 +79,7 @@ class ExtractJob:
     artist: str | None = None
     song_id: str | None = None
     error: str | None = None
-    created_at: str = field(default_factory=_now_iso)
+    created_at: str = field(default_factory=now_iso)
     # Set when the job leaves "processing" (internal; not serialized).
     finished_at: float | None = None
 
