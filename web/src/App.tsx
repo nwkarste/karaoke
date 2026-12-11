@@ -265,6 +265,16 @@ export default function App() {
     return result;
   }, [pos, displayLyrics]);
 
+  // Index of the next upcoming lyric line (-1 if none). The first line that
+  // hasn't started yet; the current line (which covers pos) necessarily
+  // started, so it never appears here.
+  const nextLyricIdx = useMemo(() => {
+    for (let i = 0; i < displayLyrics.length; i++) {
+      if (displayLyrics[i].start > pos) return i;
+    }
+    return -1;
+  }, [pos, displayLyrics]);
+
   // The performance is complete once the playhead passes the later of the last
   // note's end and the last lyric's end. The final score is shown at that point
   // (not when the backing track ends, which can be earlier or later).
@@ -1483,13 +1493,14 @@ export default function App() {
         lyrics &&
           lyrics.length > 0 && (
             <div className="lyrics" ref={lyricsRef}>
-              {lyrics.map((line, i) => (
+              {displayLyrics.map((line, i) => (
                 <div
                   key={i}
                   className={
                     'lyrics-line' +
                     (i === currentLyricIdx ? ' current' : '') +
-                    (i < currentLyricIdx ? ' past' : '')
+                    (i < currentLyricIdx ? ' past' : '') +
+                    (i === nextLyricIdx ? ' next' : '')
                   }
                 >
                   {line.text}

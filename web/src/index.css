@@ -341,6 +341,21 @@ button.primary.dirty {
   font-weight: 600;
 }
 
+/* The next upcoming line. */
+.lyrics-line.next {
+  color: #e5e9f2;
+  background: #161f2c;
+  font-weight: 600;
+}
+
+.lyrics-line.next::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 8px;
+  color: #fbbf24;
+  font-size: 0.75em;
+}
+
 /* Lyrics editor (shown in edit mode) */
 .lyrics-edit {
   padding: 10px 14px;
