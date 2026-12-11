@@ -31,7 +31,6 @@ interface Props {
   onCreateSong: (title: string, artist: string) => void;
   onDeleteSong: () => void;
   serverSongHasTrack: boolean;
-  onUploadTrack: (file: File) => void;
   editing: boolean;
   onStartEditing: () => void;
   onStopEditing: () => void;
@@ -84,7 +83,6 @@ export function Controls({
   onCreateSong,
   onDeleteSong,
   serverSongHasTrack,
-  onUploadTrack,
   editing,
   onStartEditing,
   onStopEditing,
@@ -97,7 +95,6 @@ export function Controls({
   onSkip,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const trackFileRef = useRef<HTMLInputElement>(null);
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newArtist, setNewArtist] = useState('');
@@ -163,24 +160,6 @@ export function Controls({
         {error && <span className="error">{error}</span>}
       </div>
       <div className="row">
-        <input
-          ref={trackFileRef}
-          type="file"
-          accept=".wav,.mp3,audio/*"
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onUploadTrack(f);
-            e.target.value = '';
-          }}
-        />
-        <button
-          onClick={() => trackFileRef.current?.click()}
-          disabled={!serverSongId || playing || counting}
-          title="Upload a backing track (vocals-removed instrumental) for this song"
-        >
-          {serverSongHasTrack ? '↻ Replace track' : '⬆ Upload track'}
-        </button>
         <label className="offset">
           Offset
           <input

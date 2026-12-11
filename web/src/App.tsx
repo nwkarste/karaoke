@@ -31,12 +31,10 @@ import { computeScore, type ScoreBreakdown } from './score';
 import {
   createSong,
   deleteSong,
-  fileToBase64,
   getSong,
   listSongs,
   saveSong,
   trackUrl,
-  uploadTrack,
   type Song,
   type LyricLine,
 } from './api';
@@ -405,25 +403,6 @@ export default function App() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [serverSong, serverUrl, loadTrackFor]);
-
-  // Upload a backing-track file for the current server song.
-  const handleUploadTrack = useCallback(
-    async (file: File) => {
-      if (!serverSong || !serverUrl) return;
-      try {
-        const b64 = await fileToBase64(file);
-        const fmt = file.type === 'audio/mpeg' ? 'mp3' : 'wav';
-        const updated = await uploadTrack(serverUrl, serverSong.id, b64, fmt);
-        setServerSong(updated);
-        setSongs((list) => list.map((s) => (s.id === updated.id ? updated : s)));
-        setError(null);
-        void loadTrackFor(updated);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    },
-    [serverSong, serverUrl, loadTrackFor],
-  );
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
   const startEditing = useCallback(() => {
@@ -1013,7 +992,6 @@ export default function App() {
         onCreateSong={handleCreateSong}
         onDeleteSong={handleDeleteSong}
         serverSongHasTrack={serverSong?.has_track ?? false}
-        onUploadTrack={handleUploadTrack}
         editing={editing}
         onStartEditing={startEditing}
         onStopEditing={stopEditing}
