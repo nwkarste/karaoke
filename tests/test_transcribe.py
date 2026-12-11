@@ -8,7 +8,7 @@ in ``yt_extract._generate_lyrics``.
 import sys
 import types
 
-from karaoke.transcribe import transcribe
+from karaoke.transcribe import _normalize_lyric, transcribe
 from karaoke.yt_extract import _generate_lyrics
 
 
@@ -79,3 +79,40 @@ def test_transcribe_raises_when_missing(monkeypatch):
     except ImportError:
         return
     raise AssertionError("expected ImportError when faster_whisper is missing")
+
+
+def _install_fake_faster_whisper_with_music(monkeypatch):
+    """Install a fake faster_whisper with a 'Music' instrumental segment."""
+    segments = [
+        _Seg(0.0, 28.0, "Music"),  # instrumental placeholder -> dropped
+        _Seg(28.0, 30.0, "I couldn't fall asleep"),
+    ]
+
+    class _Model:
+        def __init__(self, size, device=None, compute_type=None):
+            self.size = size
+
+        def transcribe(self, path, language=None):
+            return iter(segments), object()
+
+    fake = types.SimpleNamespace(WhisperModel=_Model)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake)
+
+
+def test_transcribe_drops_instrumental_placeholder(monkeypatch):
+    _install_fake_faster_whisper_with_music(monkeypatch)
+    lyrics = transcribe("/nonexistent.mp3")
+    # The "Music" line (over the 28s instrumental) is dropped; only the real
+    # lyric remains, so the intro is NOT marked as "sung" for gating.
+    assert lyrics == [
+        {"start": 28.0, "end": 30.0, "text": "I couldn't fall asleep"}
+    ]
+
+
+def test_normalize_lyric():
+    assert _normalize_lyric("Music") == "music"
+    assert _normalize_lyric("[Music]") == "music"
+    assert _normalize_lyric("(music)") == "music"
+    assert _normalize_lyric("Music.") == "music"
+    assert _normalize_lyric("  Instrumental  ") == "instrumental"
+    assert _normalize_lyric("Hello World") == "helloworld"

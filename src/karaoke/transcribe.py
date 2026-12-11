@@ -11,6 +11,27 @@ import os
 from pathlib import Path
 from typing import Any
 
+# Lines Whisper emits for instrumental sections (no vocals). These are not
+# real lyrics — they must not drive the lyrics-aware note gating (which would
+# treat the instrumental as "sung" and skip the strict gating) nor appear in
+# the lyrics display. Compared after _normalize_lyric, so "Music", "[Music]",
+# "(music)" all match.
+_INSTRUMENTAL_PLACEHOLDERS = {
+    "music",
+    "instrumental",
+    "instrumentalmusic",
+    "nolyrics",
+}
+
+
+def _normalize_lyric(text: str) -> str:
+    """Normalize a lyric line for placeholder comparison.
+
+    Lowercases and drops everything that is not a letter or digit, so
+    "Music.", "[Music]", and "(music)" all normalize to "music".
+    """
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
 
 def transcribe(
     path: str | Path,
@@ -39,6 +60,11 @@ def transcribe(
     lyrics: list[dict[str, Any]] = []
     for seg in segments:
         text = seg.text.strip()
-        if text:
-            lyrics.append({"start": float(seg.start), "end": float(seg.end), "text": text})
+        if not text:
+            continue
+        # Skip instrumental placeholder lines (e.g. "Music" over an intro) so
+        # they don't mark instrumental passages as "sung" for gating.
+        if _normalize_lyric(text) in _INSTRUMENTAL_PLACEHOLDERS:
+            continue
+        lyrics.append({"start": float(seg.start), "end": float(seg.end), "text": text})
     return lyrics
