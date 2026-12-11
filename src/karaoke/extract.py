@@ -7,7 +7,13 @@ from pathlib import Path
 import numpy as np
 
 from .notes import segment_notes
-from .postprocess import fill_gaps, fix_octaves, gate_voicing, median_filter
+from .postprocess import (
+    energy_gate,
+    fill_gaps,
+    fix_octaves,
+    gate_voicing,
+    median_filter,
+)
 from .refio import Reference
 
 Progress = Callable[[str], None]
@@ -80,6 +86,10 @@ def extract(
     f0, voice, hop = detect_pitch(vocals, sr=sr, model=model)
 
     # 4. post-processing
+    # Energy gate first: CREPE hallucinates confident pitch on the noise floor
+    # (e.g. a piano intro the separator reduced to near-silence), so drop
+    # frames whose local RMS is at the floor before trusting its voicing.
+    f0, voice = energy_gate(f0, voice, vocals, sr, hop)
     f0, voice = gate_voicing(f0, voice, voicing_threshold)
     f0, voice = fill_gaps(f0, voice, hop)
     f0 = median_filter(f0, k=5)

@@ -28,6 +28,51 @@ def gate_voicing(
     return np.where(unvoiced, 0.0, f0), np.where(unvoiced, 0.0, voice)
 
 
+def energy_gate(
+    f0: np.ndarray,
+    voice: np.ndarray,
+    audio: np.ndarray,
+    sr: int,
+    hop: float,
+    threshold_frac: float = 0.01,
+    absolute_floor: float = 1e-4,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Zero out f0/voice where the local signal energy is at the noise floor.
+
+    CREPE can report confident pitches on near-silence — e.g. a piano intro
+    that the separator reduced to the noise floor. A frame whose local RMS is
+    below the threshold is treated as unvoiced, regardless of CREPE's
+    voicing confidence.
+
+    The threshold adapts to the recording's loudness:
+    ``max(absolute_floor, threshold_frac * peak_frame_rms)``.
+
+    Returns:
+        (f0, voice) with low-energy frames zeroed.
+    """
+    n = len(f0)
+    if n == 0 or len(audio) == 0:
+        return f0, voice
+    a2 = np.asarray(audio, dtype=np.float64) ** 2
+    csum = np.concatenate([[0.0], np.cumsum(a2)])
+    half = max(1, int(0.25 * sr)) // 2  # ~250 ms window
+    centers = (np.arange(n) * (hop * sr)).astype(np.int64)
+    s = np.clip(centers - half, 0, len(a2))
+    e = np.clip(centers + half + 1, 0, len(a2))
+    winsum = csum[e] - csum[s]
+    winlen = np.maximum(1, e - s)
+    rms = np.sqrt(winsum / winlen)
+    threshold = max(absolute_floor, threshold_frac * float(rms.max()))
+    mask = rms < threshold
+    if not mask.any():
+        return f0, voice
+    f0 = f0.copy()
+    voice = voice.copy()
+    f0[mask] = 0.0
+    voice[mask] = 0.0
+    return f0, voice
+
+
 def median_filter(f0: np.ndarray, k: int = 5) -> np.ndarray:
     """Median-filter f0 within each contiguous voiced run.
 
