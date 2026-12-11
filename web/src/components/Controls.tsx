@@ -15,6 +15,8 @@ interface Props {
   onLoadDemo: () => void;
   showDiag: boolean;
   onToggleDiag: (v: boolean) => void;
+  transpose: number;
+  onTranspose: (v: number) => void;
   error: string | null;
 }
 
@@ -22,6 +24,14 @@ function fmt(t: number): string {
   const m = Math.floor(t / 60);
   const s = Math.floor(t % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function transposeLabel(semis: number): string {
+  if (semis === 0) return '0';
+  const mag = Math.abs(semis);
+  const dir = semis > 0 ? 'up' : 'down';
+  if (mag === 12) return `octave ${dir}`;
+  return `${semis > 0 ? '+' : '−'}${mag}`;
 }
 
 export function Controls({
@@ -38,6 +48,8 @@ export function Controls({
   onLoadDemo,
   showDiag,
   onToggleDiag,
+  transpose,
+  onTranspose,
   error,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -72,6 +84,18 @@ export function Controls({
             onChange={(e) => onToggleDiag(e.target.checked)}
           />
           Diagnostics
+        </label>
+        <label className="transpose">
+          Key
+          <input
+            type="range"
+            min={-12}
+            max={12}
+            step={1}
+            value={transpose}
+            onChange={(e) => onTranspose(parseInt(e.target.value, 10))}
+          />
+          <span className="transpose-val">{transposeLabel(transpose)}</span>
         </label>
         <span className="spacer" />
         <span className="ref-name">{ref ? ref.source : 'no reference'}</span>

@@ -94,6 +94,22 @@ export async function loadReferenceFile(file: File): Promise<Reference> {
   return validateReference(d);
 }
 
+/**
+ * Return a new reference with every pitch shifted by `semis` semitones.
+ * Used to match a singer's key to the original recording (e.g. -12 to sing
+ * an octave below the artist). Duration and timing are unchanged.
+ */
+export function transposeRef(ref: Reference, semis: number): Reference {
+  if (semis === 0) return ref;
+  const factor = Math.pow(2, semis / 12);
+  const notes = ref.notes.map((n) => {
+    const midi = n.midi + semis;
+    return { ...n, f0: n.f0 * factor, midi, name: midiToName(midi) };
+  });
+  const f0 = ref.frames.f0.map((f) => (f > 0 ? f * factor : 0));
+  return { ...ref, notes, frames: { ...ref.frames, f0 } };
+}
+
 /** The note sounding at time t (notes are sorted, non-overlapping). */
 export function noteAt(ref: Reference, t: number): RefNote | null {
   const notes = ref.notes;

@@ -199,3 +199,25 @@ button.primary:hover:not(:disabled) {
   accent-color: #2dd4bf;
   margin: 0;
 }
+
+.transpose {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #8b95a5;
+  cursor: pointer;
+  user-select: none;
+}
+
+.transpose input[type='range'] {
+  width: 96px;
+  accent-color: #2dd4bf;
+  margin: 0;
+}
+
+.transpose-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-width: 74px;
+  color: #2dd4bf;
+}

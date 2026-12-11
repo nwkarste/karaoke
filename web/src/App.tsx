@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { PitchStrip } from './components/PitchStrip';
@@ -11,6 +11,7 @@ import {
   loadReferenceFile,
   noteAt,
   ReferenceError,
+  transposeRef,
   type Reference,
 } from './reference';
 
@@ -30,6 +31,7 @@ export default function App() {
   const [latest, setLatest] = useState<PitchPoint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showDiag, setShowDiag] = useState(false);
+  const [transpose, setTranspose] = useState(0); // semitone shift of the reference
 
   const pointsRef = useRef<PitchPoint[]>([]);
   const captureRef = useRef<MicCapture | null>(null);
@@ -52,11 +54,18 @@ export default function App() {
     gate: null,
   });
 
-  const refNote = ref ? noteAt(ref, pos) : null;
+  // The reference as it should be sung: the loaded reference shifted by the
+  // user's key transposition (e.g. -12 to sing an octave below the artist).
+  const effRef = useMemo(
+    () => (ref ? transposeRef(ref, transpose) : null),
+    [ref, transpose],
+  );
+
+  const refNote = effRef ? noteAt(effRef, pos) : null;
 
   useEffect(() => {
-    durRef.current = ref?.duration ?? 0;
-  }, [ref]);
+    durRef.current = effRef?.duration ?? 0;
+  }, [effRef]);
 
   const cancelCountdown = useCallback(() => {
     if (countdownTimerRef.current !== null) {
@@ -242,7 +251,7 @@ export default function App() {
         </p>
       </header>
       <Controls
-        ref={ref}
+        ref={effRef}
         playing={playing}
         countdown={countdown}
         pos={pos}
@@ -255,10 +264,12 @@ export default function App() {
         onLoadDemo={() => loadRef(demoReference())}
         showDiag={showDiag}
         onToggleDiag={setShowDiag}
+        transpose={transpose}
+        onTranspose={setTranspose}
         error={error}
       />
       <PitchStrip
-        ref={ref}
+        ref={effRef}
         points={pointsRef.current}
         now={pos}
         running={playing}
