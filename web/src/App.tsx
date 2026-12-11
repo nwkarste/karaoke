@@ -21,6 +21,7 @@ import {
   type RefNote,
 } from './reference';
 import { computeScore, type ScoreBreakdown } from './score';
+import { getSong, listSongs, saveSong, type Song } from './api';
 import {
   YouTubePlayer,
   parseYouTubeUrl,
@@ -49,6 +50,15 @@ export default function App() {
   const [videoUrl, setVideoUrl] = useState('');
   const [media, setMedia] = useState<MediaSpec | null>(null);
   const [offset, setOffset] = useState(0); // t_song = t_video + offset
+  const [serverUrl, setServerUrl] = useState(() => {
+    try {
+      return localStorage.getItem('karaoke.serverUrl') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [songs, setSongs] = useState<Song[]>([]);
+  const [serverSong, setServerSong] = useState<Song | null>(null);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -210,6 +220,7 @@ export default function App() {
       setEditing(false);
       setEditableNotes(null);
       setSelected([]);
+      setServerSong(null);
       setError(null);
     },
     [cancelCountdown],
@@ -235,6 +246,39 @@ export default function App() {
       setError('That does not look like a YouTube URL or playlist');
     }
   }, [videoUrl]);
+
+  // --- Reference server: pull a shared song library over HTTP ---
+  const handleServerUrl = useCallback((url: string) => {
+    setServerUrl(url);
+    try {
+      localStorage.setItem('karaoke.serverUrl', url);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const loadSongs = useCallback(() => {
+    if (!serverUrl) return;
+    listSongs(serverUrl)
+      .then((list) => {
+        setSongs(list);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [serverUrl]);
+
+  const loadSong = useCallback(
+    (id: string) => {
+      getSong(serverUrl, id)
+        .then((song) => {
+          loadRef(song.reference);
+          setServerSong(song);
+          setError(null);
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    },
+    [serverUrl, loadRef],
+  );
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
   const startEditing = useCallback(() => {
@@ -366,6 +410,20 @@ export default function App() {
       effRef.frames.hop,
       editableNotes,
     );
+    // If the reference came from the server, save it back there.
+    if (serverSong && serverUrl) {
+      saveSong(serverUrl, serverSong.id, {
+        title: serverSong.title,
+        artist: serverSong.artist,
+        reference: out,
+      })
+        .then((song) => {
+          setServerSong(song);
+          setError(null);
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+      return;
+    }
     const text = JSON.stringify(out, null, 2);
     const suggestedName = `${effRef.source.replace(/\.\w+$/, '')}.ref.json`;
 
@@ -414,7 +472,7 @@ export default function App() {
     a.download = suggestedName;
     a.click();
     URL.revokeObjectURL(url);
-  }, [editableNotes, effRef]);
+  }, [editableNotes, effRef, serverSong, serverUrl]);
 
   // Open the mic once; reuse it across play/pause so restart is instant.
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
@@ -659,6 +717,12 @@ export default function App() {
         onLoadVideo={handleLoadVideo}
         offset={offset}
         onOffset={setOffset}
+        serverUrl={serverUrl}
+        onServerUrl={handleServerUrl}
+        onLoadSongs={loadSongs}
+        songs={songs}
+        serverSongId={serverSong?.id ?? null}
+        onLoadSong={loadSong}
       />
       <div ref={playerHostRef} className="video" />
       <div className="edit-toggle">

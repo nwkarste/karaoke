@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import type { Song } from '../api';
 import type { Reference } from '../reference';
 
 interface Props {
@@ -23,6 +24,12 @@ interface Props {
   onLoadVideo: () => void;
   offset: number;
   onOffset: (n: number) => void;
+  serverUrl: string;
+  onServerUrl: (s: string) => void;
+  onLoadSongs: () => void;
+  songs: Song[];
+  serverSongId: string | null;
+  onLoadSong: (id: string) => void;
 }
 
 function fmt(t: number): string {
@@ -59,6 +66,12 @@ export function Controls({
   onLoadVideo,
   offset,
   onOffset,
+  serverUrl,
+  onServerUrl,
+  onLoadSongs,
+  songs,
+  serverSongId,
+  onLoadSong,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const duration = ref?.duration ?? 0;
@@ -133,6 +146,38 @@ export function Controls({
           />
           s
         </label>
+      </div>
+      <div className="row">
+        <input
+          className="server-url"
+          type="text"
+          placeholder="Reference server URL (http://host:port)"
+          value={serverUrl}
+          onChange={(e) => onServerUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onLoadSongs();
+          }}
+        />
+        <button onClick={onLoadSongs} disabled={!serverUrl}>
+          Load songs
+        </button>
+        {songs.length > 0 && (
+          <select
+            className="song-select"
+            value={serverSongId ?? ''}
+            onChange={(e) => {
+              const id = e.target.value;
+              if (id) onLoadSong(id);
+            }}
+          >
+            <option value="">— choose a song —</option>
+            {songs.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.artist ? `${s.artist} — ${s.title}` : s.title}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <div className="row">
         <button

@@ -1,7 +1,9 @@
 # karaoke — web app (M1)
 
 Live karaoke pitch app. Sing into your mic and see your pitch against a saved
-`reference.json`, entirely in the browser. No server.
+`reference.json`, entirely in the browser. Load a reference from a local
+file, or pull a shared song library from the reference server (FastAPI +
+SQLite).
 
 ## Run
 
@@ -24,6 +26,23 @@ npm run build      # tsc type-check + production bundle in dist/
    0-100 score from two parts: *timing* (did you sing at the right moments)
    and *pitch* (how close you were to the target).
 
+## Server mode
+
+Pull a shared song library from the [reference
+server](../README.md#reference-server-fastapi--sqlite) instead of (or
+alongside) local files:
+
+1. Enter the server URL (e.g. `http://localhost:8000`) and hit **Load songs**
+   — the song list is fetched from `GET /api/references`.
+2. Pick a song from the dropdown — its reference is fetched from
+   `GET /api/references/{id}` and loaded.
+3. Edit the notes and **Save reference** — the changes are written back with
+   `PUT /api/references/{id}`. (A reference loaded from a local file still
+   saves as a download.)
+
+The server URL is remembered in `localStorage`. The API client is
+`src/api.ts` (`listSongs`/`getSong`/`saveSong`/`createSong`).
+
 ## Layout
 
 ```text
@@ -34,6 +53,8 @@ src/
   audio/processor.js  AudioWorklet processor (plain JS, streamed chunks)
   audio/mic.ts        MicCapture: getUserMedia + AudioContext + worklet
   live.ts             LivePitch: rolling buffer + detector per chunk
+  api.ts              reference-server client (listSongs/getSong/saveSong)
+  api.test.ts         Node tests for the API client
   score.ts            final score: timing (coverage) + pitch (deviation) — pure TS
   score.test.ts       Node tests for the score
   components/

@@ -313,6 +313,28 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
 }
 
+.server-url {
+  flex: 1;
+  min-width: 220px;
+  background: #141a23;
+  color: #e6e9ef;
+  border: 1px solid #2c3542;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+
+.song-select {
+  flex: 1;
+  min-width: 200px;
+  background: #141a23;
+  color: #e6e9ef;
+  border: 1px solid #2c3542;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+
 .offset {
   display: inline-flex;
   align-items: center;
