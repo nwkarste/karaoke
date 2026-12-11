@@ -32,13 +32,9 @@ import {
 } from './api';
 import { AudioTrack } from './audio/track';
 import { useLyricsHighlight } from './hooks/useLyricsHighlight';
+import { useSession } from './hooks/useSession';
 import { useYouTubeJobs } from './hooks/useYouTubeJobs';
-import {
-  derivePhoneUrl,
-  genSessionCode,
-  Session,
-  type SessionState,
-} from './session';
+import { derivePhoneUrl } from './session';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
 
@@ -127,9 +123,6 @@ export default function App() {
   } | null>(null);
   const [past, setPast] = useState<RefNote[][]>([]);
   const [future, setFuture] = useState<RefNote[][]>([]);
-  const [sessionCode, setSessionCode] = useState<string | null>(null);
-  const [sessionState, setSessionState] = useState<SessionState | null>(null);
-
   const pointsRef = useRef<PitchPoint[]>([]);
   const scorePointsRef = useRef<PitchPoint[]>([]); // never pruned; for scoring
   const captureRef = useRef<MicCapture | null>(null);
@@ -155,18 +148,13 @@ export default function App() {
   const inGestureRef = useRef(false);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
   const editableNotesRef = useRef<RefNote[] | null>(null);
-  const sessionRef = useRef<Session | null>(null);
   // Mirrors showDiag for the RAF loop (a stable closure can't see state
   // updates); setDiag is gated on it so a hidden diagnostics panel doesn't
   // force a full re-render every frame.
   const showDiagRef = useRef(false);
   showDiagRef.current = showDiag;
-  const reconCurrentRef = useRef<string | null>(null);
-  const reconPlayingRef = useRef(false);
-  const reconRestartRef = useRef(0);
-  const loadingSongRef = useRef(false);
-  // The loaded reference, in a ref so stable callbacks (play, the session
-  // reconciler) always read the current value instead of a stale closure.
+  // The loaded reference, in a ref so stable callbacks (play) always read
+  // the current value instead of a stale closure.
   const refRef = useRef<Reference | null>(null);
   refRef.current = ref;
   const [diag, setDiag] = useState<DiagnosticsData>({
@@ -1029,122 +1017,30 @@ export default function App() {
 
   // --- Jackbox-style session: the server is the source of truth; the host
   // reconciles state into real playback, and controls send commands so phones
-  // see the change. With no session, controls act locally (M1 mode). ---
-
-  const handleSessionState = useCallback(
-    (st: SessionState) => {
-      setSessionState(st);
-      // current -> load the song (deferring any play until it's loaded).
-      if (st.current !== reconCurrentRef.current) {
-        reconCurrentRef.current = st.current;
-        if (st.current) {
-          loadingSongRef.current = true;
-          loadSongAsync(st.current)
-            .catch((err) =>
-              setError(err instanceof Error ? err.message : String(err)),
-            )
-            .then(() => {
-              loadingSongRef.current = false;
-              // A new current song just loaded. If the session is playing,
-              // (re)start it — playingRef is often already true from the
-              // previous song (a skip keeps status "playing"), so we can't
-              // rely on it being false.
-              if (reconPlayingRef.current) {
-                void play(0);
-              }
-            });
-        }
-      }
-      // playing -> play/pause.
-      if (st.playing !== reconPlayingRef.current) {
-        reconPlayingRef.current = st.playing;
-        if (st.playing) {
-          if (!loadingSongRef.current) void play(posRef.current);
-          // else deferred to the loadSongAsync.then above
-        } else {
-          stop();
-        }
-      }
-      // restart -> seek to start.
-      if (st.restart_seq > reconRestartRef.current) {
-        reconRestartRef.current = st.restart_seq;
-        restart();
-      }
-    },
-    [loadSongAsync, play, stop, restart],
-  );
-
-  // The Session captures this wrapper once; it always forwards to the latest
-  // reconciler (whose closures track the current ref/play/etc.).
-  const handleSessionStateRef = useRef(handleSessionState);
-  handleSessionStateRef.current = handleSessionState;
-
-  const stopSession = useCallback(() => {
-    sessionRef.current?.close();
-    sessionRef.current = null;
-    setSessionCode(null);
-    setSessionState(null);
-  }, []);
-
-  const startSession = useCallback(() => {
-    if (!serverUrl) return;
-    stopSession();
-    const code = genSessionCode();
-    const s = new Session(code, {
-      onState: (st) => handleSessionStateRef.current(st),
-      onError: (m) => setError(m),
-    });
-    s.connect(serverUrl);
-    sessionRef.current = s;
-    setSessionCode(code);
-    setSessionState(null);
-    reconCurrentRef.current = null;
-    reconPlayingRef.current = false;
-    reconRestartRef.current = 0;
-  }, [serverUrl, stopSession]);
-
-  // Close the session on unmount.
-  useEffect(() => () => sessionRef.current?.close(), []);
-
-  const doPlay = useCallback(() => {
-    if (sessionRef.current) sessionRef.current.send('play');
-    else void play(posRef.current);
-  }, [play]);
-  const doStop = useCallback(() => {
-    if (sessionRef.current) sessionRef.current.send('pause');
-    else stop();
-  }, [stop]);
-  const doRestart = useCallback(() => {
-    if (sessionRef.current) sessionRef.current.send('restart');
-    else restart();
-  }, [restart]);
-  const doSkip = useCallback(() => {
-    if (sessionRef.current) sessionRef.current.send('skip');
-  }, []);
-  const doQueue = useCallback((id: string) => {
-    if (sessionRef.current) sessionRef.current.send('queue', id);
-  }, []);
-
-  // Auto-advance: when a song ends with something queued, show the final
-  // score briefly, then start the next song. The server's session is still
-  // "playing" (the track ending only updates local state), so skip promotes
-  // the next song and the reconciler starts it.
-  useEffect(() => {
-    if (!finished) return;
-    const queue = sessionState?.queue ?? [];
-    if (queue.length === 0) return;
-    const timer = window.setTimeout(() => {
-      doSkip();
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [finished, sessionState, doSkip]);
-
-  // The title of the next queued song, for the end screen's "Up next" line.
-  const upNextTitle = useMemo(() => {
-    const q = sessionState?.queue ?? [];
-    if (q.length === 0) return null;
-    return songs.find((s) => s.id === q[0])?.title ?? null;
-  }, [sessionState, songs]);
+  // see the change. With no session, controls act locally (M1 mode).
+  // State + reconciler live in useSession.
+  const {
+    sessionCode,
+    sessionState,
+    startSession,
+    stopSession,
+    doPlay,
+    doStop,
+    doRestart,
+    doSkip,
+    doQueue,
+    upNextTitle,
+  } = useSession({
+    serverUrl,
+    songs,
+    finished,
+    onError: setErrorStable,
+    loadSongAsync,
+    play,
+    stop,
+    restart,
+    posRef,
+  });
 
   // Start a 3-second countdown, then play from song position `from`.
   const startCountdown = useCallback(
