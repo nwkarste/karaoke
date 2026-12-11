@@ -116,3 +116,31 @@ def test_normalize_lyric():
     assert _normalize_lyric("Music.") == "music"
     assert _normalize_lyric("  Instrumental  ") == "instrumental"
     assert _normalize_lyric("Hello World") == "helloworld"
+
+
+def _install_fake_faster_whisper_with_long_line(monkeypatch):
+    """Install a fake faster_whisper with an over-long instrumental line."""
+    segments = [
+        _Seg(0.0, 28.0, "Little Love Tonight"),  # 28s "line" -> dropped
+        _Seg(28.0, 34.0, "I couldn't fall asleep"),  # 6s line -> kept
+    ]
+
+    class _Model:
+        def __init__(self, size, device=None, compute_type=None):
+            self.size = size
+
+        def transcribe(self, path, language=None):
+            return iter(segments), object()
+
+    fake = types.SimpleNamespace(WhisperModel=_Model)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake)
+
+
+def test_transcribe_drops_over_long_line(monkeypatch):
+    _install_fake_faster_whisper_with_long_line(monkeypatch)
+    lyrics = transcribe("/nonexistent.mp3")
+    # The 28s "Little Love Tonight" line is dropped (instrumental hallucination);
+    # the 6s real lyric remains.
+    assert lyrics == [
+        {"start": 28.0, "end": 34.0, "text": "I couldn't fall asleep"}
+    ]

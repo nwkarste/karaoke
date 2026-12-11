@@ -23,6 +23,13 @@ _INSTRUMENTAL_PLACEHOLDERS = {
     "nolyrics",
 }
 
+# A single lyric line should not span more than this many seconds. Longer
+# "lines" are almost always instrumental sections that Whisper hallucinates a
+# lyric over (e.g. "Little Love Tonight" over a 28s intro, or "Music" over an
+# instrumental break). Real lyric lines are a few seconds; even a slow ballad
+# line rarely exceeds ~15s.
+MAX_LYRIC_LINE_S = 15.0
+
 
 def _normalize_lyric(text: str) -> str:
     """Normalize a lyric line for placeholder comparison.
@@ -65,6 +72,10 @@ def transcribe(
         # Skip instrumental placeholder lines (e.g. "Music" over an intro) so
         # they don't mark instrumental passages as "sung" for gating.
         if _normalize_lyric(text) in _INSTRUMENTAL_PLACEHOLDERS:
+            continue
+        # Skip over-long "lines" — these are instrumental sections Whisper
+        # hallucinates a lyric over (a real lyric line is a few seconds).
+        if float(seg.end) - float(seg.start) > MAX_LYRIC_LINE_S:
             continue
         lyrics.append({"start": float(seg.start), "end": float(seg.end), "text": text})
     return lyrics
