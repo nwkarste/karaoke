@@ -24,6 +24,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             voicing_threshold=args.voicing,
             separate=not args.no_separate,
             save_vocals=args.vocals_out,
+            save_instrumental=args.instrumental_out,
             energy_threshold_frac=args.energy_threshold,
             min_frames=args.min_frames,
             on_progress=print,
@@ -105,6 +106,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--vocals-out",
         default=None,
         help="also save the separated vocal stem (.wav)",
+    )
+    ex.add_argument(
+        "--instrumental-out",
+        default=None,
+        help="also save the instrumental (vocals-removed) backing track (.wav)",
     )
     ex.add_argument(
         "--voicing",

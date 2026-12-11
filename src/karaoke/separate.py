@@ -12,13 +12,16 @@ from pathlib import Path
 import numpy as np
 
 
-def separate_vocals(
+def separate_stems(
     path: str | Path, model_name: str = "htdemucs"
-) -> tuple[np.ndarray, int]:
-    """Separate the vocal stem from a mix.
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Separate a mix into vocal and instrumental stems via Demucs.
 
     Returns:
-        (mono float32 vocals at the model's sample rate, sample rate).
+        (vocals, instrumental, sample_rate) where ``vocals`` is mono float32
+        (T,) and ``instrumental`` is the vocals-removed backing track as
+        stereo float32 (2, T). The instrumental is ``original - vocals`` from
+        the Demucs decomposition — a clean karaoke backing track.
     """
     import torch
 
@@ -31,9 +34,23 @@ def separate_vocals(
     from demucs.api import Separator
 
     sep = Separator(model=model_name, progress=False)
-    _original, stems = sep.separate_audio_file(Path(path))
+    original, stems = sep.separate_audio_file(Path(path))
     key = next((k for k in stems if k.lower() == "vocals"), None)
     if key is None:
         raise RuntimeError(f"no 'vocals' stem in {sorted(stems)}")
-    vocals = stems[key].mean(dim=0).cpu().numpy().astype(np.float32)
-    return vocals, sep.samplerate
+    vocals_stem = stems[key]  # (2, T)
+    vocals = vocals_stem.mean(dim=0).cpu().numpy().astype(np.float32)
+    instrumental = (original - vocals_stem).cpu().numpy().astype(np.float32)
+    return vocals, instrumental, sep.samplerate
+
+
+def separate_vocals(
+    path: str | Path, model_name: str = "htdemucs"
+) -> tuple[np.ndarray, int]:
+    """Separate the vocal stem from a mix.
+
+    Returns:
+        (mono float32 vocals at the model's sample rate, sample rate).
+    """
+    vocals, _instrumental, sr = separate_stems(path, model_name)
+    return vocals, sr

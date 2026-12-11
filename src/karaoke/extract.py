@@ -30,6 +30,7 @@ def extract(
     voicing_threshold: float = 0.5,
     separate: bool = True,
     save_vocals: str | Path | None = None,
+    save_instrumental: str | Path | None = None,
     energy_threshold_frac: float = 0.01,
     min_frames: int = 3,
     on_progress: Progress = _noop,
@@ -50,6 +51,8 @@ def extract(
             low-confidence / superfluous notes.
         separate: run Demucs vocal separation (disable for a-cappella).
         save_vocals: if given, also write the separated vocal stem here.
+        save_instrumental: if given, also write the instrumental (vocals-
+            removed) backing track here — a clean karaoke backing track.
         energy_threshold_frac: energy gate — frames whose local RMS is below
             this fraction of the peak frame RMS are dropped. Raise it (e.g.
             0.02) to drop more quiet / superfluous notes.
@@ -75,17 +78,22 @@ def extract(
     progress(f"loaded {path.name} ({len(y) / 44100:.1f}s @ 44.1 kHz)")
 
     # 2. vocal separation
+    instrumental: np.ndarray | None = None
     if separate:
-        from .separate import separate_vocals
+        from .separate import separate_stems
 
         progress("separating vocals (demucs) — the slow step…")
-        vocals, sr = separate_vocals(str(path))
+        vocals, instrumental, sr = separate_stems(str(path))
     else:
-        vocals, sr = y, 44100
+        vocals, instrumental, sr = y, None, 44100
 
     if save_vocals is not None:
         sf.write(str(save_vocals), vocals, sr)
         progress(f"wrote {save_vocals}")
+    if save_instrumental is not None and instrumental is not None:
+        # instrumental is (2, T) stereo; soundfile wants (T, 2).
+        sf.write(str(save_instrumental), instrumental.T, sr)
+        progress(f"wrote {save_instrumental}")
 
     # 3. pitch detection
     from .pitch import detect_pitch
