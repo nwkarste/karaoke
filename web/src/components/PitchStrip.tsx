@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PitchPoint } from '../live';
 import {
   hzToMidiFloat,
@@ -25,6 +25,7 @@ interface Props {
 
 const PAST = 2; // seconds of history shown left of the playhead
 const FUTURE = 8; // seconds shown ahead
+const EDIT_SPAN = 12; // seconds shown in the scrollable edit view
 const W = 960;
 const H = 440;
 const EDGE_TOL = 0.07; // seconds; hit zone for a note's left/right edge
@@ -48,10 +49,8 @@ interface View {
   mInv: (py: number) => number;
 }
 
-function computeView(now: number, ref: Reference): View {
-  const t0 = Math.max(0, now - PAST);
-  const t1 = Math.min(ref.duration, Math.max(t0 + 1, now + FUTURE));
-  const span = Math.max(1e-6, t1 - t0);
+/** Build a view for an explicit [t0, t0+span] window. */
+function computeViewAt(t0: number, span: number, ref: Reference): View {
   const midis = ref.notes.map((n) => n.midi);
   const lo = Math.max(36, (midis.length ? Math.min(...midis) : 48) - 2);
   const hi = Math.min(96, (midis.length ? Math.max(...midis) : 72) + 2);
@@ -65,6 +64,14 @@ function computeView(now: number, ref: Reference): View {
     tInv: (px) => t0 + (px / W) * span,
     mInv: (py) => lo + (H - py) / H * (hi - lo),
   };
+}
+
+/** The playhead-following view (non-edit mode). */
+function computeView(now: number, ref: Reference): View {
+  const t0 = Math.max(0, now - PAST);
+  const t1 = Math.min(ref.duration, Math.max(t0 + 1, now + FUTURE));
+  const span = Math.max(1e-6, t1 - t0);
+  return computeViewAt(t0, span, ref);
 }
 
 interface Marquee {
@@ -109,13 +116,52 @@ export function PitchStrip({
   const dragRef = useRef<Drag | null>(null);
   const marqueeStartRef = useRef<{ x0: number; y0: number } | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  // In edit mode the view is scrollable: viewT0 is the left edge of the
+  // window (null outside edit mode, where the view follows the playhead).
+  const [viewT0, setViewT0] = useState<number | null>(null);
+  const nowRef = useRef(now);
+  nowRef.current = now;
+
+  // Reset the scroll position when entering/leaving edit mode.
+  useEffect(() => {
+    if (editing) setViewT0(Math.max(0, nowRef.current - PAST));
+    else setViewT0(null);
+  }, [editing]);
+
+  // The current view window + transforms: playhead-following in non-edit mode,
+  // a fixed scrollable window in edit mode.
+  const view = useMemo(() => {
+    if (!ref) return null;
+    if (editing && viewT0 !== null) {
+      const t0 = clamp(viewT0, 0, Math.max(0, ref.duration - EDIT_SPAN));
+      return computeViewAt(t0, EDIT_SPAN, ref);
+    }
+    return computeView(now, ref);
+  }, [ref, now, editing, viewT0]);
+
+  // Scroll wheel -> horizontal scroll, in edit mode only. Vertical wheel delta
+  // maps to a time shift along the (fixed-span) edit window.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !editing || !ref) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const dt = (e.deltaY * EDIT_SPAN) / W;
+      setViewT0((prev) => {
+        const base = prev ?? Math.max(0, nowRef.current - PAST);
+        return clamp(base + dt, 0, Math.max(0, ref.duration - EDIT_SPAN));
+      });
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [editing, ref]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    draw(ctx, ref, points, now, running, editing, selected, marquee);
-  }, [ref, points, now, running, editing, selected, marquee]);
+    draw(ctx, ref, view, points, now, running, editing, selected, marquee);
+  }, [ref, view, points, now, running, editing, selected, marquee]);
 
   // Convert a mouse event to canvas-pixel coordinates (the canvas is scaled
   // by CSS, so map the client coords through the element's box).
@@ -130,9 +176,8 @@ export function PitchStrip({
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!editing || !ref) return;
+    if (!editing || !ref || !view) return;
     const [cx, cy] = toCanvas(e);
-    const view = computeView(now, ref);
     const t = view.tInv(cx);
     const m = view.mInv(cy);
     const shift = e.shiftKey;
@@ -209,8 +254,7 @@ export function PitchStrip({
     }
     // Note drag: transform all selected notes.
     const drag = dragRef.current;
-    if (!drag || !ref) return;
-    const view = computeView(now, ref);
+    if (!drag || !ref || !view) return;
     const t = view.tInv(cx);
     const m = view.mInv(cy);
     const notes = ref.notes.slice();
@@ -260,13 +304,12 @@ export function PitchStrip({
   const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const [cx, cy] = toCanvas(e);
     // Commit the marquee selection.
-    if (marqueeStartRef.current && ref) {
+    if (marqueeStartRef.current && ref && view) {
       const s = marqueeStartRef.current;
       const x0 = Math.min(s.x0, cx);
       const x1 = Math.max(s.x0, cx);
       const y0 = Math.min(s.y0, cy);
       const y1 = Math.max(s.y0, cy);
-      const view = computeView(now, ref);
       if (x1 - x0 < MARQUEE_MIN && y1 - y0 < MARQUEE_MIN) {
         // A click on empty space: clear the selection (unless shift).
         if (!e.shiftKey) onSelectionChange([]);
@@ -331,6 +374,7 @@ export function PitchStrip({
 function draw(
   ctx: CanvasRenderingContext2D,
   ref: Reference | null,
+  view: View | null,
   points: PitchPoint[],
   now: number,
   running: boolean,
@@ -340,14 +384,13 @@ function draw(
 ): void {
   ctx.fillStyle = '#10141b';
   ctx.fillRect(0, 0, W, H);
-  if (!ref) {
+  if (!ref || !view) {
     ctx.fillStyle = '#5b6472';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Load a reference.json (or the demo) to begin', 24, H / 2);
     return;
   }
 
-  const view = computeView(now, ref);
   const { x, y, t0 } = view;
   const t1 = t0 + view.span;
   const { lo, hi } = view;
