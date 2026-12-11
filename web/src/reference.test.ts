@@ -5,6 +5,7 @@ import {
   midiToName,
   notesToFrames,
   renumberNotes,
+  snapPitch,
   transposeRef,
   type RefNote,
 } from './reference';
@@ -103,6 +104,20 @@ const base = demoReference();
     `buildReference frame count (${r.frames.f0.length})`,
   );
   check(r.frames.f0[0] === 261.63, 'buildReference regenerates frames');
+}
+
+// snapPitch: octave-locked by default, free (any semitone) with shift.
+{
+  check(snapPitch(60, 61, false, 36, 96) === 60, 'snapPitch: small up stays (octave)');
+  check(snapPitch(60, 66, false, 36, 96) === 72, 'snapPitch: half octave up -> +12');
+  check(snapPitch(60, 59, false, 36, 96) === 60, 'snapPitch: small down stays (octave)');
+  check(snapPitch(60, 54, false, 36, 96) === 48, 'snapPitch: half octave down -> -12');
+  check(snapPitch(60, 70, false, 36, 96) === 72, 'snapPitch: ~octave up -> +12');
+  check(snapPitch(60, 61, true, 36, 96) === 61, 'snapPitch: free -> nearest semitone');
+  check(snapPitch(60, 61.4, true, 36, 96) === 61, 'snapPitch: free rounds');
+  check(snapPitch(60, 61.6, true, 36, 96) === 62, 'snapPitch: free rounds up');
+  check(snapPitch(60, 200, false, 36, 96) === 96, 'snapPitch: clamped high');
+  check(snapPitch(60, -100, false, 36, 96) === 36, 'snapPitch: clamped low');
 }
 
 if (failures > 0) {

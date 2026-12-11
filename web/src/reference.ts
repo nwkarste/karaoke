@@ -44,6 +44,29 @@ export function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+/**
+ * Snap a target pitch (midi, may be fractional) to a note. `free` snaps to the
+ * nearest semitone; otherwise it snaps to whole octaves from `origMidi`.
+ * Clamped to [lo, hi].
+ */
+export function snapPitch(
+  origMidi: number,
+  targetMidi: number,
+  free: boolean,
+  lo: number,
+  hi: number,
+): number {
+  let midi: number;
+  if (free) {
+    midi = Math.round(targetMidi);
+  } else {
+    const oct = targetMidi - origMidi;
+    const steps = oct >= 0 ? Math.round(oct / 12) : -Math.round(-oct / 12);
+    midi = origMidi + steps * 12;
+  }
+  return Math.max(lo, Math.min(hi, midi));
+}
+
 /** Parse + validate an untrusted reference.json payload. */
 export function validateReference(d: unknown): Reference {
   if (typeof d !== 'object' || d === null) throw new ReferenceError('not an object');

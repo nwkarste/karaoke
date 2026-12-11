@@ -4,6 +4,7 @@ import {
   hzToMidiFloat,
   midiToHz,
   midiToName,
+  snapPitch,
   type Reference,
   type RefNote,
 } from '../reference';
@@ -16,8 +17,10 @@ interface Props {
   countdown: number | null;
   editing: boolean;
   selected: number | null;
+  lockAxis: 'none' | 'time' | 'pitch';
   onSelect: (i: number | null) => void;
   onNotesChange: (notes: RefNote[]) => void;
+  onGestureEnd: () => void;
 }
 
 const PAST = 2; // seconds of history shown left of the playhead
@@ -74,6 +77,7 @@ type Drag =
       index: number;
       origStart: number;
       origEnd: number;
+      origMidi: number;
       startT: number;
     };
 
@@ -85,8 +89,10 @@ export function PitchStrip({
   countdown,
   editing,
   selected,
+  lockAxis,
   onSelect,
   onNotesChange,
+  onGestureEnd,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -140,6 +146,7 @@ export function PitchStrip({
           index: hit.index,
           origStart: n.start,
           origEnd: n.end,
+          origMidi: n.midi,
           startT: t,
         };
       } else {
@@ -178,19 +185,28 @@ export function PitchStrip({
       n.end = clamp(t, n.start + MIN_DUR, ref.duration);
     } else {
       const dur = drag.origEnd - drag.origStart;
-      const newStart = clamp(drag.origStart + (t - drag.startT), 0, ref.duration - dur);
-      n.start = newStart;
-      n.end = newStart + dur;
-      const midi = clampInt(m, view.lo, view.hi);
-      n.midi = midi;
-      n.f0 = midiToHz(midi);
-      n.name = midiToName(midi);
+      const timeLocked = lockAxis === 'pitch';
+      const pitchLocked = lockAxis === 'time';
+      if (!timeLocked) {
+        const newStart = clamp(drag.origStart + (t - drag.startT), 0, ref.duration - dur);
+        n.start = newStart;
+        n.end = newStart + dur;
+      }
+      if (!pitchLocked) {
+        const midi = snapPitch(drag.origMidi, m, e.shiftKey, view.lo, view.hi);
+        n.midi = midi;
+        n.f0 = midiToHz(midi);
+        n.name = midiToName(midi);
+      }
     }
     onNotesChange(notes);
   };
 
   const endDrag = () => {
-    dragRef.current = null;
+    if (dragRef.current) {
+      dragRef.current = null;
+      onGestureEnd();
+    }
   };
 
   return (
@@ -200,7 +216,15 @@ export function PitchStrip({
         width={W}
         height={H}
         className="strip"
-        style={{ cursor: editing ? 'crosshair' : 'default' }}
+        style={{
+          cursor: editing
+            ? lockAxis === 'time'
+              ? 'ew-resize'
+              : lockAxis === 'pitch'
+                ? 'ns-resize'
+                : 'crosshair'
+            : 'default',
+        }}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={endDrag}
