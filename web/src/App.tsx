@@ -236,10 +236,14 @@ export default function App() {
     return Math.max(noteEnd, lyricEnd);
   }, [ref, lyrics]);
 
-  // Finalize the score once the performance is complete. The track-ending
-  // handler remains as a fallback for when the track ends before it.
+  // Finalize the score once the performance is complete, capped at the track
+  // duration (a note/lyric can't be timestamped beyond the track, and the
+  // playhead can't reach it). The track-ending handler remains as a fallback.
   useEffect(() => {
-    if (performanceEnd > 0 && pos >= performanceEnd && !finished) {
+    const trackDur = trackRef.current?.duration ?? 0;
+    const end =
+      trackDur > 0 ? Math.min(performanceEnd, trackDur) : performanceEnd;
+    if (end > 0 && pos >= end && !finished) {
       setFinished(true);
     }
   }, [pos, performanceEnd, finished]);
