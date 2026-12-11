@@ -68,10 +68,17 @@ export class Session {
     this._openSocket();
   }
 
-  /** Send a command (e.g. "queue", "play", "pause", "restart", "skip"). */
-  send(cmd: string, songId?: string): void {
+  /**
+   * Send a command (e.g. "queue", "play", "pause", "restart", "skip",
+   * "reorder_queue"). `queue` is the new full queue order (for
+   * reorder_queue); `songId` is the target song (for queue/set).
+   */
+  send(cmd: string, songId?: string, queue?: string[]): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(songId ? { cmd, songId } : { cmd }));
+      const msg: Record<string, unknown> = { cmd };
+      if (songId) msg.songId = songId;
+      if (queue) msg.queue = queue;
+      this.ws.send(JSON.stringify(msg));
     }
   }
 

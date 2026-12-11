@@ -349,8 +349,8 @@ def create_app(db_path: str | Path) -> FastAPI:
             )
             while True:
                 text = await ws.receive_text()
-                cmd, song_id = parse_command(text)
-                if cmd and sess.apply(cmd, song_id):
+                cmd, song_id, queue = parse_command(text)
+                if cmd and sess.apply(cmd, song_id, queue):
                     await sess.broadcast()
         except WebSocketDisconnect:
             pass

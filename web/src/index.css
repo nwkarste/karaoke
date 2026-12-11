@@ -943,11 +943,37 @@ button.primary.dirty {
 
 .phone-queue-list {
   margin: 0;
-  padding-left: 20px;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 15px;
+}
+
+/* Grabbable queue items: a card you can press and drag to reorder. */
+.phone-queue-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #1d2430;
+  border-radius: 8px;
+  touch-action: none; /* allow drag without the page scrolling */
+  cursor: grab;
+  user-select: none;
+}
+
+.phone-queue-list li.dragging {
+  opacity: 0.4;
+  cursor: grabbing;
+}
+
+.phone-queue-handle {
+  margin-left: auto;
+  color: #6b7280;
+  opacity: 0.6;
+  font-size: 14px;
 }
 
 .phone-empty {

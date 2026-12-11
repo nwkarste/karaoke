@@ -43,7 +43,12 @@ class Session:
         self.state = SessionState()
         self.members: set[Any] = set()  # connected websockets
 
-    def apply(self, cmd: str, song_id: str | None = None) -> bool:
+    def apply(
+        self,
+        cmd: str,
+        song_id: str | None = None,
+        queue: list[str] | None = None,
+    ) -> bool:
         """Apply a command to the state. Returns True if anything changed."""
         s = self.state
         if cmd == "queue" and song_id:
@@ -54,6 +59,13 @@ class Session:
             else:
                 s.queue.append(song_id)
             return True
+        if cmd == "reorder_queue" and queue is not None:
+            # Only accept a valid reordering of the current queue (same
+            # items, same counts) so a client can't inject arbitrary songs.
+            if sorted(queue) == sorted(s.queue) and list(queue) != list(s.queue):
+                s.queue = list(queue)
+                return True
+            return False
         if cmd == "skip":
             if s.queue:
                 s.current = s.queue.pop(0)
@@ -118,17 +130,21 @@ class SessionManager:
             del self._sessions[key]
 
 
-def parse_command(text: str) -> tuple[str, str | None]:
-    """Parse an inbound client message into ``(cmd, songId)``.
+def parse_command(
+    text: str,
+) -> tuple[str, str | None, list[str] | None]:
+    """Parse an inbound client message into ``(cmd, songId, queue)``.
 
-    Malformed input yields ``("", None)`` so callers can ignore it.
+    Malformed input yields ``("", None, None)`` so callers can ignore it.
     """
     try:
         d = json.loads(text)
     except (json.JSONDecodeError, TypeError):
-        return ("", None)
+        return ("", None, None)
     if not isinstance(d, dict):
-        return ("", None)
+        return ("", None, None)
     cmd = str(d.get("cmd", "") or "")
     song_id = d.get("songId")
-    return (cmd, str(song_id) if song_id else None)
+    queue_raw = d.get("queue")
+    queue = [str(x) for x in queue_raw] if isinstance(queue_raw, list) else None
+    return (cmd, str(song_id) if song_id else None, queue)

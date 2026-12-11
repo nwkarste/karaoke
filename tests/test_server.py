@@ -315,3 +315,34 @@ def test_session_isolates_by_code(tmp_path):
         # socket — a silent connection would block forever.)
         wb.send_json({"cmd": "queue", "songId": "y"})
         assert wb.receive_json()["state"]["current"] == "y"
+
+
+def test_session_reorder_queue(tmp_path):
+    client = _client(tmp_path)
+    with client.websocket_connect("/ws/session/TEST") as ws:
+        ws.receive_json()  # join state
+        # Queue three songs: "a" becomes current, "b" and "c" line up behind.
+        ws.send_json({"cmd": "queue", "songId": "a"})
+        ws.receive_json()
+        ws.send_json({"cmd": "queue", "songId": "b"})
+        ws.receive_json()
+        ws.send_json({"cmd": "queue", "songId": "c"})
+        state = ws.receive_json()["state"]
+        assert state["current"] == "a"
+        assert state["queue"] == ["b", "c"]
+        # Reorder the queue: "c" before "b".
+        ws.send_json({"cmd": "reorder_queue", "queue": ["c", "b"]})
+        state = ws.receive_json()["state"]
+        assert state["queue"] == ["c", "b"]
+        # An invalid reorder (injecting "z") is rejected — no broadcast. A
+        # subsequent valid command (restart) triggers one; the queue is
+        # unchanged, proving the injection was dropped.
+        ws.send_json({"cmd": "reorder_queue", "queue": ["c", "b", "z"]})
+        ws.send_json({"cmd": "restart"})
+        state = ws.receive_json()["state"]
+        assert state["queue"] == ["c", "b"]
+        # A no-op reorder (same order) is also rejected — no broadcast.
+        ws.send_json({"cmd": "reorder_queue", "queue": ["c", "b"]})
+        ws.send_json({"cmd": "restart"})
+        state = ws.receive_json()["state"]
+        assert state["queue"] == ["c", "b"]

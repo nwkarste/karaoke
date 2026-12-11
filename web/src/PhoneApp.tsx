@@ -134,6 +134,58 @@ export function PhoneApp() {
     if (pending) send('queue', pending);
   };
 
+  // Drag-and-drop reordering of the queue (touch + mouse via pointer events).
+  // `drag` holds the id being dragged and the live preview order (`ids`);
+  // null when not dragging. The <ol> captures the pointer, so it receives all
+  // move/up events even as the list reorders underneath the finger.
+  const queueRef = useRef<HTMLOListElement | null>(null);
+  const [drag, setDrag] = useState<{
+    id: string;
+    ids: string[];
+    pointerId: number;
+  } | null>(null);
+
+  const onQueuePointerDown = (e: React.PointerEvent, id: string) => {
+    if (!state || drag) return;
+    e.preventDefault();
+    queueRef.current?.setPointerCapture(e.pointerId);
+    setDrag({ id, ids: [...state.queue], pointerId: e.pointerId });
+  };
+
+  const onQueuePointerMove = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const list = queueRef.current;
+    if (!list) return;
+    const els = Array.from(list.querySelectorAll('li'));
+    if (els.length === 0) return;
+    const y = e.clientY;
+    // The index the pointer is over (first item whose bottom is below y).
+    let target = els.length - 1;
+    for (let j = 0; j < els.length; j++) {
+      const r = els[j].getBoundingClientRect();
+      if (y < r.bottom) {
+        target = j;
+        break;
+      }
+    }
+    setDrag((d) => {
+      if (!d) return d;
+      const from = d.ids.indexOf(d.id);
+      if (from === -1 || from === target) return d;
+      const ids = [...d.ids];
+      ids.splice(from, 1);
+      ids.splice(target, 0, d.id);
+      return { ...d, ids };
+    });
+  };
+
+  const onQueuePointerUp = () => {
+    if (!drag) return;
+    // Commit the new order to the server (a no-op if it didn't change).
+    sessionRef.current?.send('reorder_queue', undefined, drag.ids);
+    setDrag(null);
+  };
+
   const submitYt = async () => {
     const url = ytUrl.trim();
     if (!url) return;
@@ -230,9 +282,22 @@ export function PhoneApp() {
       <div className="phone-queue">
         <div className="phone-queue-label">Up next</div>
         {state && state.queue.length > 0 ? (
-          <ol className="phone-queue-list">
-            {state.queue.map((id, i) => (
-              <li key={`${id}-${i}`}>{songName(songs, id)}</li>
+          <ol
+            className="phone-queue-list"
+            ref={queueRef}
+            onPointerMove={onQueuePointerMove}
+            onPointerUp={onQueuePointerUp}
+            onPointerCancel={onQueuePointerUp}
+          >
+            {(drag ? drag.ids : state.queue).map((id, i) => (
+              <li
+                key={`${id}-${i}`}
+                className={drag && drag.id === id ? 'dragging' : ''}
+                onPointerDown={(e) => onQueuePointerDown(e, id)}
+              >
+                {songName(songs, id)}
+                <span className="phone-queue-handle">⠿</span>
+              </li>
             ))}
           </ol>
         ) : (
