@@ -5,6 +5,7 @@ from karaoke.postprocess import (
     energy_gate,
     fill_gaps,
     fix_octaves,
+    fix_octaves_spectral,
     gate_voicing,
     median_filter,
 )
@@ -121,3 +122,53 @@ def test_fill_gaps_leaves_track_edges():
     voice = np.array([0.0] * 5 + [0.9] * 10)
     out_f0, _ = fill_gaps(f0, voice, hop=0.01)
     assert (out_f0[0:5] == 0).all()
+
+
+def _harmonic_audio(sr, F, amps, total_samples):
+    """Audio with harmonics k*F at the given amplitudes (k = 1..len(amps))."""
+    t = np.arange(total_samples) / sr
+    audio = np.zeros(total_samples)
+    for k, amp in enumerate(amps, start=1):
+        audio += amp * np.sin(2 * np.pi * (k * F) * t)
+    return audio
+
+
+def test_fix_octaves_spectral_octave_high():
+    # CREPE reports the 2nd harmonic (400 Hz); the true fundamental is 200 Hz.
+    sr, F = 22050, 200.0
+    hop = 512 / sr
+    n = 50
+    total = int(n * hop * sr) + 4096
+    audio = _harmonic_audio(sr, F, [1.0, 1.5, 0.5], total)  # 2nd harmonic loudest
+    f0 = np.full(n, 2 * F)  # octave too high
+    voice = np.ones(n)
+    out = fix_octaves_spectral(f0, voice, audio, sr, hop)
+    frac = np.mean(np.abs(out - F) / F < 0.05)
+    assert frac > 0.8, f"only {frac:.0%} corrected to {F} Hz"
+
+
+def test_fix_octaves_spectral_octave_low():
+    # CREPE reports the sub-harmonic (200 Hz); the true fundamental is 400 Hz.
+    sr, F = 22050, 400.0
+    hop = 512 / sr
+    n = 50
+    total = int(n * hop * sr) + 4096
+    audio = _harmonic_audio(sr, F, [0.5, 1.5, 1.0, 0.8], total)  # 1st harmonic loudest
+    f0 = np.full(n, F / 2)  # octave too low
+    voice = np.ones(n)
+    out = fix_octaves_spectral(f0, voice, audio, sr, hop)
+    frac = np.mean(np.abs(out - F) / F < 0.05)
+    assert frac > 0.8, f"only {frac:.0%} corrected to {F} Hz"
+
+
+def test_fix_octaves_spectral_leaves_correct():
+    # CREPE reports the true fundamental; no correction.
+    sr, F = 22050, 440.0
+    hop = 512 / sr
+    n = 50
+    total = int(n * hop * sr) + 4096
+    audio = _harmonic_audio(sr, F, [1.5, 0.8, 0.5], total)  # fundamental loudest
+    f0 = np.full(n, F)
+    voice = np.ones(n)
+    out = fix_octaves_spectral(f0, voice, audio, sr, hop)
+    assert np.allclose(out, F, rtol=0.05)

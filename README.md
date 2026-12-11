@@ -90,7 +90,8 @@ src/karaoke/
   refio.py        Reference/Note data model + JSON I/O (the contract)
   separate.py     Demucs vocal separation (lazy torch import)
   pitch.py        CREPE pitch detection (lazy torch import)
-  postprocess.py  energy gate, voicing gate, gap fill, median filter, octave fix
+  postprocess.py  energy gate, voicing gate, gap fill, median filter,
+                  spectral + heuristic octave correction
   notes.py        note segmentation
   extract.py      the pipeline
   cli.py          `karaoke extract`

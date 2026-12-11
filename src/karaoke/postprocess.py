@@ -157,3 +157,76 @@ def fix_octaves(f0: np.ndarray) -> np.ndarray:
         out[s:e] = run * (best / m)
         prior = best
     return out
+
+
+def fix_octaves_spectral(
+    f0: np.ndarray,
+    voice: np.ndarray,
+    audio: np.ndarray,
+    sr: int,
+    hop: float,
+    nfft: int = 2048,
+    fmin: float = 65.0,
+    fmax: float = 1050.0,
+    margin_db: float = 2.0,
+) -> np.ndarray:
+    """Spectral octave correction.
+
+    CREPE sometimes locks onto a harmonic (an octave too high) or a
+    sub-harmonic (an octave too low), and the per-run heuristic in
+    ``fix_octaves`` can cascade on regional errors (a whole stretch sitting an
+    octave off). For each voiced frame, score the three candidates
+    ``{f0/2, f0, 2*f0}`` by their harmonic content — the mean spectral energy
+    at F, 2F, 3F — and, if a neighbour clearly beats f0 by ``margin_db``,
+    correct f0 to it. Restricting to these three candidates (rather than a
+    global HPS peak, which locks onto spurious low fundamentals) is what keeps
+    this from over-correcting.
+
+    Returns:
+        A copy of f0 with octave-corrected frames.
+    """
+    out = f0.copy()
+    n = len(f0)
+    if n == 0 or len(audio) == 0:
+        return out
+    a = np.asarray(audio, dtype=np.float64)
+    half = nfft // 2
+    win = np.hanning(nfft)
+    nspec = nfft // 2 + 1  # rfft length
+
+    def band(db: np.ndarray, freq: float) -> float:
+        if freq <= 0 or freq > sr / 2:
+            return -np.inf
+        k = int(round(freq * nfft / sr))
+        k = max(0, min(k, nspec - 1))
+        lo, hi = max(0, k - 2), min(nspec, k + 3)
+        return float(np.mean(db[lo:hi]))
+
+    # Work per contiguous voiced run: averaging the spectrum over the whole
+    # run suppresses per-frame noise, so only a genuine octave error (the true
+    # fundamental clearly winning across the note) triggers a correction.
+    for s, e in _runs(f0 > 0):
+        if e - s < 5:
+            continue
+        acc = np.zeros(nspec)
+        count = 0
+        for i in range(s, e):
+            st = int(round(i * hop * sr)) - half
+            if st >= 0 and st + nfft <= len(a):
+                acc += np.abs(np.fft.rfft(a[st:st + nfft] * win))
+                count += 1
+        if count < 3:
+            continue
+        db = 20.0 * np.log10(acc / count + 1e-12)
+        m = float(np.median(f0[s:e]))
+        cands = [c for c in (m / 2.0, m, 2.0 * m) if fmin <= c <= fmax]
+        if m not in cands:
+            continue
+        scores = {
+            c: (band(db, c) + band(db, 2 * c) + band(db, 3 * c)) / 3.0
+            for c in cands
+        }
+        best = max(scores, key=lambda c: scores[c])
+        if best != m and scores[best] > scores[m] + margin_db:
+            out[s:e] *= best / m
+    return out
