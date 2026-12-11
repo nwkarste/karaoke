@@ -284,6 +284,18 @@ export default function App() {
     }
   }, [pos, performanceEnd, finished]);
 
+  // Compute the FINAL score in one place — when `finished` flips to true — so
+  // it's the same no matter which path ended the song (the RAF loop's
+  // end-of-song check, the performanceEnd effect, or the track's onEnded).
+  // Without this, a song ended by the latter two keeps the last *throttled*
+  // score (up to 250 ms stale), which can be 0 if that throttle ran before
+  // enough points had accumulated — the intermittent 0 timing/pitch scores.
+  useEffect(() => {
+    if (!finished) return;
+    const r = effRefRef.current;
+    if (r) setScore(computeScore(r, scorePointsRef.current));
+  }, [finished]);
+
   // Auto-scroll the lyrics so the current line sits in a natural reading
   // position: the PREVIOUS line is pinned to the top, so the current (active)
   // line is the second row — not at the very top (which looks "already sung")
