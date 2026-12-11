@@ -53,6 +53,41 @@ def test_unique_slug_collision(tmp_path):
         conn.close()
 
 
+def test_upsert_song_inserts_then_updates(tmp_path):
+    from karaoke.server import upsert_song
+
+    conn = connect(tmp_path / "t.db")
+    try:
+        row = upsert_song(
+            conn,
+            title="Song",
+            artist="Artist",
+            reference=_sample_ref(),
+            track=b"RIFF-fake-wav",
+            track_format="wav",
+        )
+        assert row["id"] == "artist-song"
+        assert row["has_track"] is True
+        # Same title+artist updates the same id (no duplicate row).
+        row2 = upsert_song(
+            conn,
+            title="Song",
+            artist="Artist",
+            reference=_sample_ref(duration=0.05),
+            track=b"RIFF-new-wav",
+            track_format="wav",
+        )
+        assert row2["id"] == "artist-song"
+        assert row2["duration"] == 0.05
+        # Updating without a track leaves the existing track in place.
+        row3 = upsert_song(
+            conn, title="Song", artist="Artist", reference=_sample_ref()
+        )
+        assert row3["has_track"] is True
+    finally:
+        conn.close()
+
+
 def test_crud_roundtrip(tmp_path):
     client = _client(tmp_path)
 

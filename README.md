@@ -43,6 +43,11 @@ karaoke extract vocals.wav --no-separate -o vocals.ref.json
 
 # Inspect the separated vocal stem
 karaoke extract song.mp3 --vocals-out vocals.wav
+
+# Write the reference + instrumental backing track straight into the database
+# (no .ref.json file) — the song appears in the web app immediately
+karaoke extract song.mp3 --db karaoke.db \
+  --title "Mr. Brightside" --artist "The Killers"
 ```
 
 Options:
@@ -55,6 +60,12 @@ Options:
   peak RMS (raise to drop more quiet/superfluous notes)
 - `--min-frames 3` — minimum note length in frames (raise to drop short blips)
 - `--plot [PATH]` — save a pitch-curve PNG preview
+- `--db PATH` — write the reference **and** the instrumental backing track
+  directly into this SQLite database (the one `karaoke serve` uses). No
+  `.ref.json` file is written unless `-o` is also given.
+- `--title TEXT` / `--artist TEXT` — the song's title/artist for `--db`
+  (defaults: the input filename / empty). Re-running with the same title+artist
+  updates the existing song in place.
 
 > **Tuning note count:** if a reference has superfluous notes, raise the
 > gating, e.g. `karaoke extract song.mp3 --voicing 0.6 --energy-threshold

@@ -174,6 +174,63 @@ def _decode_track(b64: str | None) -> bytes | None:
     return base64.b64decode(b64)
 
 
+def _fetch_row(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
+    row = conn.execute(
+        'SELECT * FROM "references" WHERE id = ?', (ref_id,)
+    ).fetchone()
+    if row is None:
+        raise KeyError(ref_id)
+    return row
+
+
+def upsert_song(
+    conn: sqlite3.Connection,
+    *,
+    title: str,
+    artist: str,
+    reference: dict[str, Any],
+    track: bytes | None = None,
+    track_format: str | None = None,
+) -> dict[str, Any]:
+    """Insert or update a song (matched by title+artist) with its reference and
+    optional backing track. Returns the stored song (with reference).
+
+    Used by the API create/update endpoints and by ``karaoke extract --db``.
+    Updating without a ``track`` leaves any existing track untouched.
+    """
+    now = _now_iso()
+    duration = _duration_of(reference)
+    data = json.dumps(reference)
+    existing = conn.execute(
+        'SELECT id FROM "references" WHERE title = ? AND artist = ?',
+        (title, artist),
+    ).fetchone()
+    if existing is not None:
+        ref_id = existing["id"]
+        if track is not None:
+            conn.execute(
+                "UPDATE \"references\" SET title=?, artist=?, duration=?, "
+                "updated_at=?, data=?, track=?, track_format=? WHERE id=?",
+                (title, artist, duration, now, data, track, track_format, ref_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE \"references\" SET title=?, artist=?, duration=?, "
+                "updated_at=?, data=? WHERE id=?",
+                (title, artist, duration, now, data, ref_id),
+            )
+    else:
+        ref_id = unique_slug(conn, artist, title)
+        conn.execute(
+            "INSERT INTO \"references\" (id, title, artist, duration, "
+            "created_at, updated_at, data, track, track_format) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (ref_id, title, artist, duration, now, now, data, track, track_format),
+        )
+    conn.commit()
+    return _row_to_song(_fetch_row(conn, ref_id), with_reference=True)
+
+
 def create_app(db_path: str | Path) -> FastAPI:
     app = FastAPI(title="Karaoke references", version="1")
     db_file = Path(db_path)

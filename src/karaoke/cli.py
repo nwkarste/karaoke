@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -16,7 +18,12 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         print(f"error: {song} not found", file=sys.stderr)
         return 1
 
-    out = Path(args.out) if args.out else song.with_suffix(".ref.json")
+    # Where the instrumental WAV lands so it can be read back for --db.
+    instrumental_out = args.instrumental_out
+    if args.db and not args.no_separate and not instrumental_out:
+        fd, instrumental_out = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+
     try:
         ref = extract(
             song,
@@ -24,7 +31,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             voicing_threshold=args.voicing,
             separate=not args.no_separate,
             save_vocals=args.vocals_out,
-            save_instrumental=args.instrumental_out,
+            save_instrumental=instrumental_out,
             energy_threshold_frac=args.energy_threshold,
             min_frames=args.min_frames,
             on_progress=print,
@@ -37,13 +44,49 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    ref.save(out)
-    print(f"wrote {out}  ({len(ref.notes)} notes, {ref.duration:.1f}s)")
+
+    # Reference file (skipped when the user only wants --db).
+    if args.out is not None or args.db is None:
+        out = Path(args.out) if args.out else song.with_suffix(".ref.json")
+        ref.save(out)
+        print(f"wrote {out}  ({len(ref.notes)} notes, {ref.duration:.1f}s)")
 
     if args.plot:
-        png = Path(args.plot) if args.plot != "auto" else out.with_suffix(".png")
+        base = Path(args.out) if args.out else song
+        png = Path(args.plot) if args.plot != "auto" else base.with_suffix(".png")
         plot_reference(ref, str(png))
         print(f"wrote {png}")
+
+    # Write directly into the database (reference + instrumental).
+    if args.db:
+        track_bytes = None
+        track_format = None
+        if instrumental_out and Path(instrumental_out).exists():
+            track_bytes = Path(instrumental_out).read_bytes()
+            track_format = "wav"
+        title = args.title or song.stem
+        artist = args.artist or ""
+        from .server import connect, upsert_song
+
+        conn = connect(args.db)
+        try:
+            row = upsert_song(
+                conn,
+                title=title,
+                artist=artist,
+                reference=ref.to_dict(),
+                track=track_bytes,
+                track_format=track_format,
+            )
+        finally:
+            conn.close()
+        if instrumental_out and not args.instrumental_out:
+            Path(instrumental_out).unlink(missing_ok=True)
+        track_txt = "with track" if track_bytes else "no track"
+        print(
+            f"saved to {args.db}: {row['id']}  "
+            f"({len(ref.notes)} notes, {ref.duration:.1f}s, {track_txt})"
+        )
     return 0
 
 
@@ -139,6 +182,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         const="auto",
         default=None,
         help="save a pitch-curve preview PNG (optionally to a path)",
+    )
+    ex.add_argument(
+        "--db",
+        default=None,
+        help="write the reference (and the instrumental) directly into this "
+        "SQLite database (the one karaoke serve uses)",
+    )
+    ex.add_argument(
+        "--title",
+        default=None,
+        help="song title for --db (default: the input filename)",
+    )
+    ex.add_argument(
+        "--artist",
+        default=None,
+        help="song artist for --db (default: empty)",
     )
     ex.set_defaults(func=_cmd_extract)
 
