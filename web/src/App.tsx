@@ -3,6 +3,7 @@ import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { PitchStrip } from './components/PitchStrip';
 import { Readout } from './components/Readout';
+import { Score } from './components/Score';
 import { MicCapture } from './audio/mic';
 import type { PitchPoint } from './live';
 import { LivePitch } from './live';
@@ -14,6 +15,7 @@ import {
   transposeRef,
   type Reference,
 } from './reference';
+import { computeScore, type ScoreBreakdown } from './score';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
 
@@ -29,16 +31,20 @@ export default function App() {
   const [pos, setPos] = useState(0); // current song position (seconds)
   const [countdown, setCountdown] = useState<number | null>(null);
   const [latest, setLatest] = useState<PitchPoint | null>(null);
+  const [score, setScore] = useState<ScoreBreakdown | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showDiag, setShowDiag] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
 
   const pointsRef = useRef<PitchPoint[]>([]);
+  const scorePointsRef = useRef<PitchPoint[]>([]); // never pruned; for scoring
   const captureRef = useRef<MicCapture | null>(null);
   const liveRef = useRef<LivePitch | null>(null);
   const rafRef = useRef(0);
   const clockRef = useRef<Clock>({ captureTime: 0, song: 0 });
   const durRef = useRef(0);
+  const effRefRef = useRef<Reference | null>(null);
+  const lastScoreAtRef = useRef(0);
   const countdownTimerRef = useRef<number | null>(null);
   const chunksRef = useRef(0);
   const levelRef = useRef(0);
@@ -65,6 +71,7 @@ export default function App() {
 
   useEffect(() => {
     durRef.current = effRef?.duration ?? 0;
+    effRefRef.current = effRef;
   }, [effRef]);
 
   const cancelCountdown = useCallback(() => {
@@ -82,6 +89,8 @@ export default function App() {
       setPos(0);
       setLatest(null);
       pointsRef.current = [];
+      scorePointsRef.current = [];
+      setScore(null);
       setError(null);
     },
     [cancelCountdown],
@@ -115,6 +124,7 @@ export default function App() {
       const songT = clock.song + (pt.t - clock.captureTime);
       const sp: PitchPoint = { t: songT, f0: pt.f0 };
       pointsRef.current.push(sp);
+      scorePointsRef.current.push(sp);
       setLatest(sp);
     });
     await capture.start();
@@ -130,7 +140,16 @@ export default function App() {
       if (!cap) return;
       const clock = clockRef.current;
       const t = clock.song + (cap.time - clock.captureTime);
+      // Throttled score update while singing; a final one at the end.
+      const nowMs = performance.now();
+      if (nowMs - lastScoreAtRef.current >= 250) {
+        lastScoreAtRef.current = nowMs;
+        const r = effRefRef.current;
+        setScore(r ? computeScore(r, scorePointsRef.current) : null);
+      }
       if (t >= durRef.current) {
+        const r = effRefRef.current;
+        if (r) setScore(computeScore(r, scorePointsRef.current));
         setPos(durRef.current);
         setPlaying(false); // reached the end
         return;
@@ -198,7 +217,9 @@ export default function App() {
   // starts fresh.
   const restart = useCallback(() => {
     pointsRef.current = [];
+    scorePointsRef.current = [];
     setLatest(null);
+    setScore(null);
     seek(0);
   }, [seek]);
 
@@ -276,6 +297,7 @@ export default function App() {
         countdown={countdown}
       />
       <Readout refNote={refNote} latest={latest} now={pos} />
+      <Score score={score} />
       {showDiag && <Diagnostics d={diag} />}
     </div>
   );

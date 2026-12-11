@@ -20,6 +20,9 @@ npm run build      # tsc type-check + production bundle in dist/
 3. **Start mic** — teal is the reference melody, orange is your live voice.
    The readout shows the target note, your note, and your cent deviation
    (green < 25¢, amber < 50¢, red beyond).
+4. **Score** — as you sing (and finally at the end of the song) you get a
+   0-100 score from two parts: *timing* (did you sing at the right moments)
+   and *pitch* (how close you were to the target).
 
 ## Layout
 
@@ -31,9 +34,12 @@ src/
   audio/processor.js  AudioWorklet processor (plain JS, streamed chunks)
   audio/mic.ts        MicCapture: getUserMedia + AudioContext + worklet
   live.ts             LivePitch: rolling buffer + detector per chunk
+  score.ts            final score: timing (coverage) + pitch (deviation) — pure TS
+  score.test.ts       Node tests for the score
   components/
     PitchStrip.tsx    canvas: reference curve, sung pitch, playhead
     Readout.tsx       target / your note / cent deviation
+    Score.tsx         final score: overall / timing / pitch
     Controls.tsx      load reference, demo, start/stop
   App.tsx             wires it together
 ```
@@ -50,3 +56,7 @@ src/
   highest-frequency key maximum within `clarity` (0.9) of the global max,
   which resolves pure-tone octave ambiguity and picks a voice's fundamental
   over its weaker harmonics.
+- The final score is `timing×0.5 + pitch×0.5` (weights in `score.ts`).
+  *Timing* is the fraction of reference note time that has sung coverage;
+  *pitch* is `100 - meanCents×0.5`. Singing during rests or at the wrong
+  pitch lowers the score — only sung points that land on a note count.

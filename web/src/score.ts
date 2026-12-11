@@ -1,0 +1,153 @@
+// Final-score computation for a singing pass. Pure, DOM-free, Node-testable.
+//
+// The score has two components, matching what a singer cares about:
+//   1. TIMING  — was there sung input at the right times? Measured as the
+//      fraction of the reference note time that has sung coverage.
+//   2. PITCH   — how close was the sung pitch to the target? Measured as the
+//      mean absolute cent deviation of the sung points that land on a note.
+//
+// Both are mapped to 0-100 and combined with a configurable weight.
+
+import type { PitchPoint } from './live';
+import { noteAt, type Reference } from './reference';
+
+export interface ScoreBreakdown {
+  /** 0-100: fraction of reference note time that has sung coverage. */
+  coverage: number;
+  /** 0-100: how close the sung pitch was to the target (mean |deviation|). */
+  accuracy: number;
+  /** 0-100: weighted combination of coverage and accuracy. */
+  overall: number;
+  /** Total number of reference notes. */
+  notesTotal: number;
+  /** Number of notes with at least `minNoteCoverage` sung coverage. */
+  notesSung: number;
+  /** Mean absolute cent deviation over the scored points. */
+  avgCents: number;
+  /** Number of sung points that landed on a reference note. */
+  pointsScored: number;
+}
+
+export interface ScoreParams {
+  /** Each sung point is treated as covering this many seconds of audio. */
+  pointSpan: number;
+  /** A note counts as "sung" if >= this fraction of its duration is covered. */
+  minNoteCoverage: number;
+  /** Points deducted per cent of mean deviation (200¢ -> 0 at 0.5). */
+  pointsPerCent: number;
+  /** Relative weight of timing (coverage) in the overall score (0-1). */
+  coverageWeight: number;
+}
+
+export const DEFAULT_SCORE: ScoreParams = {
+  pointSpan: 0.05,
+  minNoteCoverage: 0.4,
+  pointsPerCent: 0.5,
+  coverageWeight: 0.5,
+};
+
+function clamp(x: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, x));
+}
+
+/**
+ * Measure of the union of intervals `[t - span/2, t + span/2]` (for each sung
+ * time) clipped to `[start, end]`. Overlapping coverage is counted once.
+ */
+function coveredTime(
+  times: number[],
+  start: number,
+  end: number,
+  span: number,
+): number {
+  if (times.length === 0) return 0;
+  const half = span / 2;
+  const ivs: Array<[number, number]> = [];
+  for (const t of times) {
+    const a = Math.max(start, t - half);
+    const b = Math.min(end, t + half);
+    if (b > a) ivs.push([a, b]);
+  }
+  ivs.sort((x, y) => x[0] - y[0]);
+  let total = 0;
+  let curS = -Infinity;
+  let curE = -Infinity;
+  for (const [a, b] of ivs) {
+    if (a > curE) {
+      if (curE > curS) total += curE - curS;
+      curS = a;
+      curE = b;
+    } else {
+      curE = Math.max(curE, b);
+    }
+  }
+  if (curE > curS) total += curE - curS;
+  return total;
+}
+
+/**
+ * Score a singing pass against a reference.
+ *
+ * `points` must be sorted by `t` (song position, seconds). The app guarantees
+ * this; it is the mic-captured pitch history for the session.
+ */
+export function computeScore(
+  ref: Reference,
+  points: PitchPoint[],
+  params: ScoreParams = DEFAULT_SCORE,
+): ScoreBreakdown {
+  const { pointSpan, minNoteCoverage, pointsPerCent, coverageWeight } = params;
+  const notes = ref.notes;
+  const half = pointSpan / 2;
+
+  // --- Timing: covered fraction of each note's duration ---------------------
+  let totalCovered = 0;
+  let totalNoteTime = 0;
+  let notesSung = 0;
+  // Two-pointer sweep: notes and points are both sorted by time.
+  let pIdx = 0;
+  for (const n of notes) {
+    const dur = n.end - n.start;
+    totalNoteTime += dur;
+    const loT = n.start - half;
+    const hiT = n.end + half;
+    while (pIdx < points.length && points[pIdx].t < loT) pIdx++;
+    const times: number[] = [];
+    for (let i = pIdx; i < points.length && points[i].t <= hiT; i++) {
+      times.push(points[i].t);
+    }
+    const cov = coveredTime(times, n.start, n.end, pointSpan);
+    totalCovered += cov;
+    if (dur > 0 && cov / dur >= minNoteCoverage) notesSung++;
+  }
+  const coverage = totalNoteTime > 0 ? clamp((100 * totalCovered) / totalNoteTime, 0, 100) : 0;
+
+  // --- Pitch: mean absolute cent deviation over points that land on a note --
+  let centSum = 0;
+  let pointsScored = 0;
+  for (const p of points) {
+    const note = noteAt(ref, p.t);
+    if (!note) continue;
+    centSum += Math.abs(1200 * Math.log2(p.f0 / note.f0));
+    pointsScored++;
+  }
+  const avgCents = pointsScored > 0 ? centSum / pointsScored : 0;
+  const accuracy =
+    pointsScored > 0 ? clamp(100 - avgCents * pointsPerCent, 0, 100) : 0;
+
+  const overall = clamp(
+    coverage * coverageWeight + accuracy * (1 - coverageWeight),
+    0,
+    100,
+  );
+
+  return {
+    coverage,
+    accuracy,
+    overall,
+    notesTotal: notes.length,
+    notesSung,
+    avgCents,
+    pointsScored,
+  };
+}

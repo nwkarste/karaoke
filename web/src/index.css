@@ -170,6 +170,58 @@ button.primary:hover:not(:disabled) {
   color: #8b95a5;
 }
 
+.score {
+  display: flex;
+  gap: 12px;
+}
+
+.score .cell {
+  flex: 1;
+  background: #141a23;
+  border: 1px solid #232b38;
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+}
+
+.score .cell.overall {
+  flex: 1.4;
+  background: #10202a;
+  border-color: #1d4a44;
+}
+
+.score .label {
+  color: #8b95a5;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.score .value {
+  font-size: 26px;
+  font-weight: 700;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.score .value.small {
+  font-size: 14px;
+  font-weight: 500;
+  color: #8b95a5;
+}
+
+.score .value.good {
+  color: #34d399;
+}
+
+.score .value.ok {
+  color: #fbbf24;
+}
+
+.score .value.bad {
+  color: #f87171;
+}
+
 .diag {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
