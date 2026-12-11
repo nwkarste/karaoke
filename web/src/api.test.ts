@@ -7,6 +7,8 @@ import {
   getSong,
   listSongs,
   saveSong,
+  trackUrl,
+  uploadTrack,
 } from './api';
 
 const ref: Reference = {
@@ -185,6 +187,41 @@ async function main(): Promise<void> {
         err instanceof ApiError && /Cannot reach/.test(err.message),
         'network failure raises a friendly ApiError',
       );
+    } finally {
+      restore();
+    }
+  }
+
+  {
+    // trackUrl is a pure function — no fetch needed.
+    check(
+      trackUrl('http://x:8000/', 'a b') ===
+        'http://x:8000/api/references/a%20b/track',
+      'trackUrl builds the /track URL (trailing slash stripped, id encoded)',
+    );
+  }
+  {
+    let path = '';
+    let method = '';
+    let body = '';
+    const restore = mockFetch((url, init) => {
+      path = url;
+      method = init?.method ?? '';
+      body = (init?.body as string) ?? '';
+      return ok({ ...song, has_track: true, track_format: 'wav' });
+    });
+    try {
+      const s = await uploadTrack('http://x', 'a-b', 'aGk=', 'wav');
+      check(
+        path === 'http://x/api/references/a-b/track',
+        'uploadTrack PUTs /api/references/{id}/track',
+      );
+      check(method === 'PUT', 'uploadTrack uses PUT');
+      check(
+        body.includes('"track":"aGk="') && body.includes('"track_format":"wav"'),
+        'uploadTrack sends base64 + format',
+      );
+      check(s.has_track === true, 'uploadTrack returns the song with has_track');
     } finally {
       restore();
     }

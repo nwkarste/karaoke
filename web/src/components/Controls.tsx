@@ -19,9 +19,6 @@ interface Props {
   transpose: number;
   onTranspose: (v: number) => void;
   error: string | null;
-  videoUrl: string;
-  onVideoUrl: (s: string) => void;
-  onLoadVideo: () => void;
   offset: number;
   onOffset: (n: number) => void;
   serverUrl: string;
@@ -32,6 +29,8 @@ interface Props {
   onLoadSong: (id: string) => void;
   onCreateSong: (title: string, artist: string) => void;
   onDeleteSong: () => void;
+  serverSongHasTrack: boolean;
+  onUploadTrack: (file: File) => void;
   editing: boolean;
   onStartEditing: () => void;
   onStopEditing: () => void;
@@ -66,9 +65,6 @@ export function Controls({
   transpose,
   onTranspose,
   error,
-  videoUrl,
-  onVideoUrl,
-  onLoadVideo,
   offset,
   onOffset,
   serverUrl,
@@ -79,11 +75,14 @@ export function Controls({
   onLoadSong,
   onCreateSong,
   onDeleteSong,
+  serverSongHasTrack,
+  onUploadTrack,
   editing,
   onStartEditing,
   onStopEditing,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const trackFileRef = useRef<HTMLInputElement>(null);
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newArtist, setNewArtist] = useState('');
@@ -146,17 +145,22 @@ export function Controls({
       </div>
       <div className="row">
         <input
-          className="video-url"
-          type="text"
-          placeholder="YouTube URL (karaoke video)"
-          value={videoUrl}
-          onChange={(e) => onVideoUrl(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onLoadVideo();
+          ref={trackFileRef}
+          type="file"
+          accept=".wav,.mp3,audio/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUploadTrack(f);
+            e.target.value = '';
           }}
         />
-        <button onClick={onLoadVideo} disabled={playing || counting}>
-          Load video
+        <button
+          onClick={() => trackFileRef.current?.click()}
+          disabled={!serverSongId || playing || counting}
+          title="Upload a backing track (vocals-removed instrumental) for this song"
+        >
+          {serverSongHasTrack ? '↻ Replace track' : '⬆ Upload track'}
         </button>
         <label className="offset">
           Offset
@@ -168,6 +172,11 @@ export function Controls({
           />
           s
         </label>
+        {serverSongId !== null && (
+          <span className="track-status">
+            {serverSongHasTrack ? '♪ backing track loaded' : 'no backing track'}
+          </span>
+        )}
       </div>
       <div className="row">
         <input

@@ -24,18 +24,15 @@ import { computeScore, type ScoreBreakdown } from './score';
 import {
   createSong,
   deleteSong,
+  fileToBase64,
   getSong,
   listSongs,
   saveSong,
+  trackUrl,
+  uploadTrack,
   type Song,
 } from './api';
-import { matchSong, parseVideoMeta } from './match';
-import {
-  YouTubePlayer,
-  parseYouTubeUrl,
-  type MediaSpec,
-  type VideoMeta,
-} from './video/youtube';
+import { AudioTrack } from './audio/track';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
 
@@ -56,9 +53,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [showDiag, setShowDiag] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
-  const [videoUrl, setVideoUrl] = useState('');
-  const [media, setMedia] = useState<MediaSpec | null>(null);
-  const [offset, setOffset] = useState(0); // t_song = t_video + offset
+  const [offset, setOffset] = useState(0); // t_song = t_track + offset
   const [serverUrl, setServerUrl] = useState(() => {
     try {
       const stored = localStorage.getItem('karaoke.serverUrl');
@@ -79,9 +74,6 @@ export default function App() {
   });
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
-  // True when the current reference was auto-loaded from a video (vs a manual
-  // pick) — auto-load may replace an auto-loaded ref, never a manual one.
-  const [refAuto, setRefAuto] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -100,9 +92,7 @@ export default function App() {
   const offsetRef = useRef(0);
   const playingRef = useRef(false);
   const posRef = useRef(0);
-  const mediaKindRef = useRef<'video' | 'playlist' | null>(null);
-  const playerRef = useRef<YouTubePlayer | null>(null);
-  const playerHostRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<AudioTrack | null>(null);
   const lastScoreAtRef = useRef(0);
   const countdownTimerRef = useRef<number | null>(null);
   const chunksRef = useRef(0);
@@ -165,65 +155,35 @@ export default function App() {
   }, [pos]);
 
   useEffect(() => {
-    mediaKindRef.current = media?.kind ?? null;
-  }, [media]);
-
-  useEffect(() => {
     editableNotesRef.current = editableNotes;
   }, [editableNotes]);
 
-  // Create/load the YouTube player when media is set. The video is the
-  // authoritative clock for M2; the mic clock (M1) is the fallback when no
-  // video is loaded.
+  // Create the audio track (the authoritative clock + backing track) once.
+  // The mic clock (M1) is the fallback when no track is loaded/ready.
   useEffect(() => {
-    const host = playerHostRef.current;
-    if (!host || !media) {
-      playerRef.current?.dispose();
-      playerRef.current = null;
-      return;
-    }
-    if (playerRef.current) {
-      if (media.kind === 'playlist') playerRef.current.loadPlaylist(media.id);
-      else playerRef.current.loadVideo(media.id);
-    } else {
-      const p = new YouTubePlayer(host, media);
-      p.onReady = () => {
-        setPos(p.currentTime + offsetRef.current);
-      };
-      p.onStateChange = (s) => {
-        // A playlist auto-advances to the next song; only stop (and show the
-        // final score) when this is the last video in the playlist.
-        if (s === 'ended' && !p.hasNextVideo()) {
-          setPlaying(false);
-          setFinished(true);
-        }
-      };
-      p.onVideoChange = () => {
-        // New song in the playlist: reset per-song state. The reference is
-        // loaded manually, so it is left as-is.
-        pointsRef.current = [];
-        scorePointsRef.current = [];
-        lastScoreAtRef.current = 0;
-        setLatest(null);
-        setScore(null);
-        setFinished(false);
-        setPos(offsetRef.current);
-      };
-      // Fuzzy-match the loaded video against the song list and auto-load a
-      // matching reference.
-      p.onVideoMeta = (meta) => handleVideoMetaRef.current(meta);
-      playerRef.current = p;
-    }
-  }, [media]);
+    const track = new AudioTrack();
+    track.onEnded = () => {
+      setPlaying(false);
+      setFinished(true);
+    };
+    trackRef.current = track;
+    return () => {
+      track.dispose();
+      trackRef.current = null;
+    };
+  }, []);
 
-  // Dispose the player on unmount.
-  useEffect(
-    () => () => {
-      playerRef.current?.dispose();
-      playerRef.current = null;
-    },
-    [],
-  );
+  // Load the backing track whenever a server song (with a track) is loaded;
+  // clear it for local files / the demo / songs without a track.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    if (serverSong?.has_track && serverUrl) {
+      track.load(trackUrl(serverUrl, serverSong.id));
+    } else {
+      track.clear();
+    }
+  }, [serverSong, serverUrl]);
 
   const cancelCountdown = useCallback(() => {
     if (countdownTimerRef.current !== null) {
@@ -247,7 +207,6 @@ export default function App() {
       setEditableNotes(null);
       setSelected([]);
       setServerSong(null);
-      setRefAuto(false);
       setError(null);
     },
     [cancelCountdown],
@@ -263,16 +222,6 @@ export default function App() {
     },
     [loadRef],
   );
-
-  const handleLoadVideo = useCallback(() => {
-    const spec = parseYouTubeUrl(videoUrl);
-    if (spec) {
-      setMedia(spec);
-      setError(null);
-    } else {
-      setError('That does not look like a YouTube URL or playlist');
-    }
-  }, [videoUrl]);
 
   // --- Reference server: pull a shared song library over HTTP ---
   const handleServerUrl = useCallback((url: string) => {
@@ -295,49 +244,17 @@ export default function App() {
   }, [serverUrl]);
 
   const loadSong = useCallback(
-    (id: string, auto = false) => {
+    (id: string) => {
       getSong(serverUrl, id)
         .then((song) => {
           loadRef(song.reference);
           setServerSong(song);
-          setRefAuto(auto);
           setError(null);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
     [serverUrl, loadRef],
   );
-
-  // When a video loads, fuzzy-match its title/artist against the song list
-  // and auto-load a matching reference (only if one isn't already loaded).
-  const handleVideoMeta = useCallback(
-    (meta: VideoMeta) => {
-      if (!serverUrl) return;
-      // Respect a manually-loaded reference; allow replacing an auto-loaded one
-      // (so a playlist / sequence of videos each loads its own reference).
-      if (ref && !refAuto) return;
-      const candidate = parseVideoMeta(meta.title, meta.author);
-      const finish = (list: Song[]) => {
-        const match = matchSong(candidate, list);
-        if (match) loadSong(match.song.id, true);
-      };
-      if (songs.length > 0) {
-        finish(songs);
-      } else {
-        listSongs(serverUrl)
-          .then((list) => {
-            setSongs(list);
-            finish(list);
-          })
-          .catch(() => {});
-      }
-    },
-    [serverUrl, ref, refAuto, songs, loadSong],
-  );
-  const handleVideoMetaRef = useRef(handleVideoMeta);
-  useEffect(() => {
-    handleVideoMetaRef.current = handleVideoMeta;
-  }, [handleVideoMeta]);
 
   // Push the currently-loaded (local) reference to the server as a new song.
   const handleCreateSong = useCallback(
@@ -368,6 +285,24 @@ export default function App() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [serverSong, serverUrl]);
+
+  // Upload a backing-track file for the current server song.
+  const handleUploadTrack = useCallback(
+    async (file: File) => {
+      if (!serverSong || !serverUrl) return;
+      try {
+        const b64 = await fileToBase64(file);
+        const fmt = file.type === 'audio/mpeg' ? 'mp3' : 'wav';
+        const updated = await uploadTrack(serverUrl, serverSong.id, b64, fmt);
+        setServerSong(updated);
+        setSongs((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [serverSong, serverUrl],
+  );
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
   const startEditing = useCallback(() => {
@@ -577,9 +512,9 @@ export default function App() {
       if (!cap || !pt) return;
       // Song position: the video clock (M2) when a video is ready, else the
       // mic clock (M1 fallback).
-      const player = playerRef.current;
-      const songT = player?.ready
-        ? player.currentTime + offsetRef.current
+      const track = trackRef.current;
+      const songT = track?.ready
+        ? track.currentTime + offsetRef.current
         : clockRef.current.song + (pt.t - clockRef.current.captureTime);
       const sp: PitchPoint = { t: songT, f0: pt.f0 };
       pointsRef.current.push(sp);
@@ -598,11 +533,11 @@ export default function App() {
       if (!playingRef.current) return; // stopped (user or end of playlist)
       const cap = captureRef.current;
       if (!cap) return;
-      const player = playerRef.current;
+      const track = trackRef.current;
       let t: number;
-      if (player?.ready) {
-        player.tick();
-        t = player.currentTime + offsetRef.current;
+      if (track?.ready) {
+        track.tick();
+        t = track.currentTime + offsetRef.current;
       } else {
         const clock = clockRef.current;
         t = clock.song + (cap.time - clock.captureTime);
@@ -614,10 +549,8 @@ export default function App() {
         const r = effRefRef.current;
         setScore(r ? computeScore(r, scorePointsRef.current) : null);
       }
-      // End of a single song: the reference position is reached. A playlist
-      // advances to the next song on its own, so it never ends here.
-      const isPlaylist = mediaKindRef.current === 'playlist';
-      if (!isPlaylist && durRef.current > 0 && t >= durRef.current) {
+      // End of the song: the reference position is reached.
+      if (durRef.current > 0 && t >= durRef.current) {
         const r = effRefRef.current;
         if (r) setScore(computeScore(r, scorePointsRef.current));
         setPos(durRef.current);
@@ -652,10 +585,10 @@ export default function App() {
       cancelCountdown();
       try {
         const cap = await ensureCapture();
-        const player = playerRef.current;
-        if (player?.ready) {
-          player.seek(from - offsetRef.current);
-          player.play();
+        const track = trackRef.current;
+        if (track?.ready) {
+          track.seek(from - offsetRef.current);
+          track.play();
         } else {
           clockRef.current = { captureTime: cap.time, song: from };
         }
@@ -677,7 +610,7 @@ export default function App() {
   const stop = useCallback(() => {
     cancelCountdown();
     cancelAnimationFrame(rafRef.current);
-    playerRef.current?.pause();
+    trackRef.current?.pause();
     setPlaying(false);
     playingRef.current = false;
     // Leave the diagnostic as-is: with the RAF loop stopped it freezes on the
@@ -711,9 +644,9 @@ export default function App() {
   // playhead follows the slider.
   const seek = useCallback(
     (t: number) => {
-      const player = playerRef.current;
-      if (player?.ready) {
-        player.seek(t - offsetRef.current);
+      const track = trackRef.current;
+      if (track?.ready) {
+        track.seek(t - offsetRef.current);
       } else {
         const cap = captureRef.current;
         if (cap) clockRef.current = { captureTime: cap.time, song: t };
@@ -801,9 +734,6 @@ export default function App() {
         transpose={transpose}
         onTranspose={setTranspose}
         error={error}
-        videoUrl={videoUrl}
-        onVideoUrl={setVideoUrl}
-        onLoadVideo={handleLoadVideo}
         offset={offset}
         onOffset={setOffset}
         serverUrl={serverUrl}
@@ -814,11 +744,12 @@ export default function App() {
         onLoadSong={loadSong}
         onCreateSong={handleCreateSong}
         onDeleteSong={handleDeleteSong}
+        serverSongHasTrack={serverSong?.has_track ?? false}
+        onUploadTrack={handleUploadTrack}
         editing={editing}
         onStartEditing={startEditing}
         onStopEditing={stopEditing}
       />
-      <div ref={playerHostRef} className="video" />
       <PitchStrip
         ref={activeRef}
         points={pointsRef.current}

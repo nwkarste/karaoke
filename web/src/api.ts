@@ -8,6 +8,10 @@ export interface Song {
   duration: number;
   created_at: string;
   updated_at: string;
+  /** True if this song has a backing track stored on the server. */
+  has_track: boolean;
+  /** The backing track's format ("wav", "mp3", ...), or null. */
+  track_format: string | null;
 }
 
 /** A song including its reference payload. */
@@ -99,4 +103,41 @@ export function deleteSong(base: string, id: string): Promise<null> {
     `/api/references/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   );
+}
+
+/** The URL that serves a song's backing track bytes. */
+export function trackUrl(base: string, id: string): string {
+  return `${baseUrl(base)}/api/references/${encodeURIComponent(id)}/track`;
+}
+
+/** Upload/replace a song's backing track (base64 audio + format). */
+export function uploadTrack(
+  base: string,
+  id: string,
+  trackBase64: string,
+  trackFormat: string,
+): Promise<Song> {
+  return request<Song>(
+    base,
+    `/api/references/${encodeURIComponent(id)}/track`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ track: trackBase64, track_format: trackFormat }),
+    },
+  );
+}
+
+/** Read a File's bytes as a base64 string (for track upload). */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      // The data URL is "data:<mime>;base64,<payload>"; strip the prefix.
+      const s = String(reader.result);
+      resolve(s.slice(s.indexOf(',') + 1));
+    };
+    reader.onerror = () => reject(new Error('could not read file'));
+    reader.readAsDataURL(file);
+  });
 }
