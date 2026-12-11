@@ -118,7 +118,12 @@ export class MicCapture {
     if (enabled) {
       this.source.connect(this.ctx.destination);
     } else {
-      this.source.disconnect(this.ctx.destination);
+      try {
+        this.source.disconnect(this.ctx.destination);
+      } catch {
+        // Not connected to the destination (e.g. never enabled) — nothing
+        // to disconnect.
+      }
     }
   }
 
