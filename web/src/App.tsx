@@ -345,6 +345,14 @@ export default function App() {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [serverUrl]);
 
+  // Auto-refresh the song list so a song added from another client (e.g. a
+  // phone's YouTube extraction) shows up in the picker without a manual reload.
+  useEffect(() => {
+    if (!serverUrl) return;
+    const t = setInterval(() => loadSongs(), 15000);
+    return () => clearInterval(t);
+  }, [serverUrl, loadSongs]);
+
   const loadSong = useCallback(
     (id: string) => {
       getSong(serverUrl, id)

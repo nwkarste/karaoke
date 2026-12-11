@@ -35,17 +35,22 @@ export function PhoneApp() {
   const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
   const sessionRef = useRef<Session | null>(null);
 
-  // Load the song list (for names + the picker).
+  // Load the song list (for names + the picker), and keep it fresh so a song
+  // added from another client shows up without a manual reload.
   useEffect(() => {
     if (!serverUrl) return;
     let alive = true;
-    listSongs(serverUrl)
-      .then((s) => {
-        if (alive) setSongs(s);
-      })
-      .catch(() => {});
+    const refresh = () =>
+      listSongs(serverUrl)
+        .then((s) => {
+          if (alive) setSongs(s);
+        })
+        .catch(() => {});
+    refresh();
+    const t = setInterval(refresh, 15000);
     return () => {
       alive = false;
+      clearInterval(t);
     };
   }, [serverUrl]);
 
