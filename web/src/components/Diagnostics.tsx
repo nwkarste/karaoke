@@ -40,8 +40,10 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
     ? `${last.voiced ? `voiced ${last.f0.toFixed(0)}Hz` : 'unvoiced'} · clarity ${last.clarity.toFixed(2)} · hi ${(last.highBand ?? 0).toFixed(2)} · flat ${(last.flatness ?? 0).toFixed(2)}`
     : 'no frames yet';
   // wl = worklet heartbeat: process() call count + shape of the mic input.
+  // buf = bytes accumulated toward the next chunk (0..CHUNK) — NOT the song
+  // position (that's the `@ …s` in the score line below).
   const wl = d.worklet
-    ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s · pos ${d.worklet.pos}`
+    ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s · buf ${d.worklet.pos}`
     : 'wl silent';
   // gate = adaptive energy gate: open/closed + the RMS vs the threshold.
   const gate =
