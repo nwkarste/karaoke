@@ -185,6 +185,21 @@ function points(
   check(strict.accuracy < 20, `H strict accuracy low (got ${strict.accuracy.toFixed(0)})`);
 }
 
+// I: a pitch more than an octave off (1.5 octaves) must NOT produce a
+// negative avgCents — the old code returned 1200 - 1800 = -600, which pushed
+// the accuracy above 100 (clamped to 100), pinning the pitch score at 100.
+{
+  const ref = makeRef([[0, 1, C4]]);
+  const f0 = C4 * Math.pow(2, 1800 / 1200); // 1.5 octaves above C4
+  const s = computeScore(ref, points([[0, 1, f0]]));
+  check(s.avgCents >= 0, `I avgCents non-negative (got ${s.avgCents.toFixed(1)}c)`);
+  check(
+    Math.abs(s.avgCents - 600) < 8,
+    `I wrapped distance ~600c (got ${s.avgCents.toFixed(0)}c)`,
+  );
+  check(s.accuracy < 70, `I accuracy penalized, not pinned at 100 (got ${s.accuracy.toFixed(0)})`);
+}
+
 if (failures > 0) {
   throw new Error(`${failures} score test(s) failed`);
 }

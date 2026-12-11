@@ -66,9 +66,14 @@ export const DEFAULT_SCORE: ScoreParams = {
   octaveInsensitive: true,
 };
 
-/** Octave-wrapped cent distance: min(|d|, 1200 - |d|). An octave off = 0. */
+/**
+ * Octave-wrapped cent distance: the minimum distance within one octave,
+ * always in [0, 600]. An octave off = 0. The `% 1200` wraps the raw distance
+ * into a single octave first — without it, a pitch more than an octave off
+ * (d > 1200) makes `1200 - d` negative, which would corrupt the score.
+ */
 function octaveCents(f0: number, f0t: number): number {
-  const d = Math.abs(1200 * Math.log2(f0 / f0t));
+  const d = Math.abs(1200 * Math.log2(f0 / f0t)) % 1200;
   return Math.min(d, 1200 - d);
 }
 
