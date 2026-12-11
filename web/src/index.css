@@ -404,6 +404,17 @@ button.primary.dirty {
   cursor: default;
 }
 
+.lyrics-edit-find,
+.lyrics-edit-replace {
+  width: 110px;
+  padding: 4px 6px;
+  font-size: 13px;
+  border: 1px solid #333a45;
+  border-radius: 6px;
+  background: #12161c;
+  color: inherit;
+}
+
 .lyrics-edit-check {
   margin: 0;
   width: 15px;

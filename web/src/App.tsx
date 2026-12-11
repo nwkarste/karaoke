@@ -134,6 +134,9 @@ export default function App() {
   // Indices of the lyric lines selected for a bulk time-shift.
   const [selectedLyrics, setSelectedLyrics] = useState<number[]>([]);
   const [lyricShift, setLyricShift] = useState(0);
+  // Find/replace for the lyric text editor.
+  const [lyricFind, setLyricFind] = useState('');
+  const [lyricReplace, setLyricReplace] = useState('');
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
@@ -692,6 +695,22 @@ export default function App() {
       });
     },
     [selectedLyrics],
+  );
+
+  // Replace all instances of `find` with `replace` in every lyric line's text.
+  const replaceLyricText = useCallback(
+    (find: string, replace: string) => {
+      if (!find) return;
+      setEditableLyrics((prev) =>
+        prev
+          ? prev.map((l) => ({
+              ...l,
+              text: l.text.split(find).join(replace),
+            }))
+          : prev,
+      );
+    },
+    [],
   );
 
   const addNote = useCallback(() => {
@@ -1354,6 +1373,28 @@ export default function App() {
               disabled={selectedLyrics.length === 0}
             >
               Shift
+            </button>
+            <span className="lyrics-edit-tools-label">Find/replace:</span>
+            <input
+              className="lyrics-edit-find"
+              type="text"
+              placeholder="find…"
+              value={lyricFind}
+              onChange={(e) => setLyricFind(e.target.value)}
+            />
+            <input
+              className="lyrics-edit-replace"
+              type="text"
+              placeholder="replace with…"
+              value={lyricReplace}
+              onChange={(e) => setLyricReplace(e.target.value)}
+            />
+            <button
+              className="lyrics-edit-apply"
+              onClick={() => replaceLyricText(lyricFind, lyricReplace)}
+              disabled={!lyricFind}
+            >
+              Replace all
             </button>
           </div>
           {(editableLyrics ?? []).map((line, i) => (
