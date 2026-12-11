@@ -13,6 +13,7 @@ from .postprocess import (
     fill_gaps,
     fix_octaves_spectral,
     gate_voicing,
+    lyrics_mask,
     median_filter,
 )
 from .refio import Reference
@@ -36,6 +37,9 @@ def extract(
     save_instrumental: str | Path | None = None,
     energy_threshold_frac: float = 0.01,
     min_frames: int = 3,
+    lyrics: list[dict] | None = None,
+    strict_energy_frac: float = 0.03,
+    strict_voicing: float = 0.9,
     on_progress: Progress = _noop,
 ) -> Reference:
     """Extract a pitch reference from a song file.
@@ -105,13 +109,25 @@ def extract(
     f0, voice, hop = detect_pitch(vocals, sr=sr, model=model)
 
     # 4. post-processing
+    # Lyrics-aware gating: when lyrics are provided, frames OUTSIDE the lyric
+    # timings are gated more strictly (dropping non-vocal frames from
+    # instrumental passages), while frames INSIDE the lyrics keep the lenient
+    # defaults. With no lyrics, the plain thresholds apply.
+    in_lyrics = lyrics_mask(hop, len(f0), lyrics) if lyrics else None
     # Energy gate first: CREPE hallucinates confident pitch on the noise floor
     # (e.g. a piano intro the separator reduced to near-silence), so drop
     # frames whose local RMS is at the floor before trusting its voicing.
     f0, voice = energy_gate(
-        f0, voice, vocals, sr, hop, threshold_frac=energy_threshold_frac
+        f0, voice, vocals, sr, hop,
+        threshold_frac=energy_threshold_frac,
+        in_lyrics=in_lyrics,
+        strict_frac=strict_energy_frac if in_lyrics is not None else None,
     )
-    f0, voice = gate_voicing(f0, voice, voicing_threshold)
+    f0, voice = gate_voicing(
+        f0, voice, voicing_threshold,
+        in_lyrics=in_lyrics,
+        strict_threshold=strict_voicing if in_lyrics is not None else None,
+    )
     f0, voice = fill_gaps(f0, voice, hop)
     f0 = median_filter(f0, k=5)
     # Spectral octave correction: uses the vocal stem's harmonic content to

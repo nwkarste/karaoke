@@ -21,10 +21,23 @@ def _runs(mask: np.ndarray) -> Iterator[tuple[int, int]]:
 
 
 def gate_voicing(
-    f0: np.ndarray, voice: np.ndarray, threshold: float = 0.5
+    f0: np.ndarray,
+    voice: np.ndarray,
+    threshold: float = 0.5,
+    in_lyrics: np.ndarray | None = None,
+    strict_threshold: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Zero out f0 (and voice) where voicing probability is below threshold."""
-    unvoiced = voice < threshold
+    """Zero out f0 (and voice) where voicing probability is below threshold.
+
+    When ``in_lyrics`` is provided, frames *outside* the lyric timings use the
+    stricter ``strict_threshold`` (dropping more non-vocal frames), while
+    frames *inside* the lyrics keep the lenient ``threshold``.
+    """
+    if in_lyrics is not None and strict_threshold is not None:
+        thresh = np.where(in_lyrics, threshold, strict_threshold)
+    else:
+        thresh = threshold
+    unvoiced = voice < thresh
     return np.where(unvoiced, 0.0, f0), np.where(unvoiced, 0.0, voice)
 
 
@@ -36,6 +49,8 @@ def energy_gate(
     hop: float,
     threshold_frac: float = 0.01,
     absolute_floor: float = 1e-4,
+    in_lyrics: np.ndarray | None = None,
+    strict_frac: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Zero out f0/voice where the local signal energy is at the noise floor.
 
@@ -46,6 +61,10 @@ def energy_gate(
 
     The threshold adapts to the recording's loudness:
     ``max(absolute_floor, threshold_frac * peak_frame_rms)``.
+
+    When ``in_lyrics`` is provided, frames *outside* the lyric timings use the
+    stricter ``strict_frac`` (dropping more non-vocal frames), while frames
+    *inside* the lyrics keep the lenient ``threshold_frac``.
 
     Returns:
         (f0, voice) with low-energy frames zeroed.
@@ -62,7 +81,14 @@ def energy_gate(
     winsum = csum[e] - csum[s]
     winlen = np.maximum(1, e - s)
     rms = np.sqrt(winsum / winlen)
-    threshold = max(absolute_floor, threshold_frac * float(rms.max()))
+    peak = float(rms.max())
+    base = max(absolute_floor, threshold_frac * peak)
+    if in_lyrics is not None and strict_frac is not None:
+        # Stricter energy threshold outside the lyric timings.
+        strict = max(absolute_floor, strict_frac * peak)
+        threshold = np.where(in_lyrics, base, strict)
+    else:
+        threshold = base
     mask = rms < threshold
     if not mask.any():
         return f0, voice
@@ -71,6 +97,23 @@ def energy_gate(
     f0[mask] = 0.0
     voice[mask] = 0.0
     return f0, voice
+
+
+def lyrics_mask(hop: float, n_frames: int, lyrics, margin_s: float = 0.0) -> np.ndarray:
+    """Per-frame boolean mask: True where the frame is inside a lyric line.
+
+    ``lyrics`` is a list of ``{"start", "end", "text"}`` dicts (seconds). A
+    frame at time ``i * hop`` is inside a lyric line if it falls within
+    ``[start - margin_s, end + margin_s]``.
+    """
+    mask = np.zeros(n_frames, dtype=bool)
+    for line in lyrics or []:
+        # Half-open [start, end) so a frame exactly at the line's end time is
+        # not counted as inside it.
+        start = max(0, int((float(line["start"]) - margin_s) / hop))
+        end = min(n_frames, int((float(line["end"]) + margin_s) / hop))
+        mask[start:end] = True
+    return mask
 
 
 def median_filter(f0: np.ndarray, k: int = 5) -> np.ndarray:

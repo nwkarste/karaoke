@@ -230,40 +230,31 @@ class YouTubeExtractor:
             log.info("job %s: [3/6] downloading + converting to mp3…", job.id)
             _ytdlp("-x", "--audio-format", "mp3", "-o", mp3_path, job.url)
             log.info("job %s: mp3 ready (%s)", job.id, mp3_path)
-            # 4. extract the reference + instrumental backing track.
+            # 4. generate the timestamped lyrics from the audio
+            #    (faster-whisper). Done before extraction so the note gating
+            #    can be made lyrics-aware. Lyrics are optional — a failure
+            #    here is not an error for the job.
+            log.info("job %s: [4/6] generating lyrics (faster-whisper)…", job.id)
+            lyrics = _generate_lyrics(mp3_path) if mp3_path else None
+            log.info(
+                "job %s: lyrics ready (%d lines)",
+                job.id, len(lyrics) if lyrics else 0,
+            )
+            # 5. extract the reference + instrumental backing track, with
+            #    lyrics-aware gating (stricter outside the lyric timings,
+            #    lenient inside) so instrumental passages shed their notes.
             inst_path = str(self.workdir / f"{job.id}.inst.wav")
             log.info(
-                "job %s: [4/6] extracting reference + instrumental "
+                "job %s: [5/6] extracting reference + instrumental "
                 "(Demucs + CREPE — the slowest step)…", job.id,
             )
-            ref = extract(mp3_path, save_instrumental=inst_path)
+            ref = extract(mp3_path, save_instrumental=inst_path, lyrics=lyrics)
             log.info("job %s: extraction done (%d notes)", job.id, len(ref.notes))
             # Store the instrumental as MP3 (WAV is ~10x larger; the playlist
             # can grow). load_track falls back to WAV if ffmpeg is unavailable.
             track = load_track(inst_path)
             track_bytes = track[0] if track else None
             track_format = track[1] if track else None
-            # 5. generate the timestamped lyrics from the audio
-            #    (faster-whisper). Lyrics are optional — a failure here is not
-            #    an error for the job.
-            log.info("job %s: [5/6] generating lyrics (faster-whisper)…", job.id)
-            lyrics = _generate_lyrics(mp3_path) if mp3_path else None
-            log.info(
-                "job %s: lyrics ready (%d lines)",
-                job.id, len(lyrics) if lyrics else 0,
-            )
-            # 5b. cross-reference the notes against the lyrics: drop notes in
-            #     instrumental gaps (no lyric line nearby) — trims the
-            #     extraneous notes CREPE picks up on non-vocal passages.
-            if lyrics:
-                from .postprocess import filter_notes_by_lyrics
-
-                before = len(ref.notes)
-                ref.notes = filter_notes_by_lyrics(ref.notes, lyrics)
-                log.info(
-                    "job %s: lyric cross-reference: %d -> %d notes",
-                    job.id, before, len(ref.notes),
-                )
             # 6. store in the database (idempotent by title+artist).
             log.info("job %s: [6/6] storing in database…", job.id)
             conn = connect(self.db_path)

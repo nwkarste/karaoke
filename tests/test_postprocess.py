@@ -8,6 +8,7 @@ from karaoke.postprocess import (
     fix_octaves,
     fix_octaves_spectral,
     gate_voicing,
+    lyrics_mask,
     median_filter,
 )
 from karaoke.refio import Note
@@ -206,3 +207,52 @@ def test_filter_notes_by_lyrics_no_lyrics_is_noop():
     notes = [_note(1.0, 2.0), _note(5.0, 6.0)]
     assert filter_notes_by_lyrics(notes, []) == notes
     assert filter_notes_by_lyrics(notes, None) == notes
+
+
+def test_lyrics_mask():
+    hop = 0.01
+    n_frames = 100  # 1 second
+    lyrics = [{"start": 0.25, "end": 0.5, "text": "hi"}]
+    mask = lyrics_mask(hop, n_frames, lyrics)
+    assert mask[25:50].all()  # inside the lyric line
+    assert not mask[:25].any()
+    assert not mask[50:].any()
+    # No lyrics -> all False.
+    assert not lyrics_mask(hop, n_frames, []).any()
+    assert not lyrics_mask(hop, n_frames, None).any()
+
+
+def test_gate_voicing_lyrics_aware():
+    f0 = np.array([440.0, 440.0, 440.0, 440.0])
+    voice = np.array([0.8, 0.8, 0.8, 0.8])
+    in_lyrics = np.array([True, True, False, False])
+    # Inside lyrics: threshold 0.75 (0.8 > 0.75 -> kept).
+    # Outside lyrics: threshold 0.9  (0.8 < 0.9  -> dropped).
+    out_f0, out_voice = gate_voicing(
+        f0, voice, 0.75, in_lyrics=in_lyrics, strict_threshold=0.9
+    )
+    assert out_f0[0] == 440.0 and out_f0[1] == 440.0  # kept (inside lyrics)
+    assert out_f0[2] == 0.0 and out_f0[3] == 0.0  # dropped (outside lyrics)
+    assert out_voice[2] == 0.0 and out_voice[3] == 0.0
+
+
+def test_energy_gate_lyrics_aware():
+    sr = 44100
+    hop = 0.01
+    n_frames = 100  # 1 second
+    # Constant-amplitude audio (the same RMS for every frame).
+    audio = np.full(sr, 0.1)
+    f0 = np.full(n_frames, 440.0)
+    voice = np.ones(n_frames)
+    in_lyrics = np.array([True] * 50 + [False] * 50)
+    # With a constant RMS, strict_frac > 1 makes the outside-lyrics threshold
+    # higher than the RMS (dropped), while the lenient inside-lyrics threshold
+    # stays below it (kept).
+    out_f0, _ = energy_gate(
+        f0, voice, audio, sr, hop,
+        threshold_frac=0.01,
+        in_lyrics=in_lyrics,
+        strict_frac=2.0,
+    )
+    assert (out_f0[:50] == 440.0).all()  # kept (inside lyrics)
+    assert (out_f0[50:] == 0.0).all()  # dropped (outside lyrics)
