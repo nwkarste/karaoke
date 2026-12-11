@@ -146,6 +146,11 @@ export class PitchDetector {
   }
 
   detect(x: Float32Array): PitchResult {
+    if (x.length > this.x2.length) {
+      throw new Error(
+        `PitchDetector buffer is ${this.x2.length} samples; got a ${x.length}-sample window`,
+      );
+    }
     return detectPitchInto(x, this.params, this.x2, this.e, this.nsdf, this.re, this.im, this.keyMaxima);
   }
 }

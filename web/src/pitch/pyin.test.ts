@@ -1,5 +1,5 @@
 // Node-runnable tests for the pYIN detector: `npm test` in web/.
-import { detectPitch, DEFAULT_PITCH, spectralStats } from './pyin';
+import { detectPitch, DEFAULT_PITCH, PitchDetector, spectralStats } from './pyin';
 
 let failures = 0;
 function check(cond: boolean, msg: string): void {
@@ -81,8 +81,24 @@ for (let i = 0; i < frame; i++) {
 }
 check(!detectPitch(sibilant, p).voiced, 'noise-dominated sibilant -> unvoiced');
 
-if (failures > 0) {
-  // Throwing makes the runner (tsx) exit non-zero without needing Node types.
-  throw new Error(`${failures} pYIN test(s) failed`);
+// PitchDetector: buffer reuse + size guard.
+const det = new PitchDetector(p);
+const dSine = det.detect(sine(440));
+check(dSine.voiced && Math.abs(dSine.f0 - 440) / 440 < 0.01, `PitchDetector 440Hz -> ${dSine.f0.toFixed(1)}Hz`);
+let threw = false;
+try {
+  det.detect(new Float32Array(frame + 1));
+} catch {
+  threw = true;
 }
-console.log('\nall pYIN tests passed');
+check(threw, 'PitchDetector throws on an oversized window');
+// Reuse: the same detector can be called repeatedly without reallocation issues.
+const d2 = det.detect(sine(330));
+check(d2.voiced && Math.abs(d2.f0 - 330) / 330 < 0.01, `PitchDetector reuse 330Hz -> ${d2.f0.toFixed(1)}Hz`);
+
+if (failures > 0) {
+  console.error(`\n${failures} failure(s)`);
+  process.exit(1);
+} else {
+  console.log('\nall pYIN tests passed');
+}
