@@ -969,15 +969,22 @@ button.primary.dirty {
   cursor: grabbing;
 }
 
+.phone-queue-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .phone-queue-handle {
-  margin-left: auto;
+  flex: 0 0 auto;
   color: #6b7280;
   opacity: 0.6;
   font-size: 14px;
 }
 
 .phone-queue-remove {
-  margin-left: auto;
   margin-right: 2px;
   flex: 0 0 auto;
   width: 26px;

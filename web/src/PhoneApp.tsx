@@ -295,7 +295,9 @@ export function PhoneApp() {
                 className={drag && drag.id === id ? 'dragging' : ''}
                 onPointerDown={(e) => onQueuePointerDown(e, id)}
               >
-                {songName(songs, id)}
+                <span className="phone-queue-name">
+                  {songName(songs, id)}
+                </span>
                 <button
                   className="phone-queue-remove"
                   onPointerDown={(e) => e.stopPropagation()}
