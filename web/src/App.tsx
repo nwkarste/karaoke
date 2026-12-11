@@ -203,19 +203,27 @@ export default function App() {
 
   const refNote = activeRef ? noteAt(activeRef, pos) : null;
 
+  // The lyrics list currently on screen: the editable copy in edit mode, the
+  // loaded lyrics otherwise. The highlight + auto-scroll track this, so editing
+  // a line's timing moves the highlight with it.
+  const displayLyrics = useMemo<LyricLine[]>(
+    () => (editing ? editableLyrics ?? [] : lyrics ?? []),
+    [editing, editableLyrics, lyrics],
+  );
+
   // Index of the lyric line covering the current position (-1 if none).
   // Used to highlight the current line and to auto-scroll.
   const currentLyricIdx = useMemo(() => {
-    if (!lyrics || lyrics.length === 0) return -1;
+    if (displayLyrics.length === 0) return -1;
     // Return the LAST line whose [start, end) covers pos. Auto-captions often
     // have overlapping ranges, so the most recent line (the one being sung)
     // wins — not the first match, which would lag a line behind.
     let result = -1;
-    for (let i = 0; i < lyrics.length; i++) {
-      if (pos >= lyrics[i].start && pos < lyrics[i].end) result = i;
+    for (let i = 0; i < displayLyrics.length; i++) {
+      if (pos >= displayLyrics[i].start && pos < displayLyrics[i].end) result = i;
     }
     return result;
-  }, [pos, lyrics]);
+  }, [pos, displayLyrics]);
 
   // Auto-scroll the lyrics so the current line sits in a natural reading
   // position: the PREVIOUS line is pinned to the top, so the current (active)
@@ -1093,7 +1101,14 @@ export default function App() {
       {editing ? (
         <div className="lyrics-edit">
           {(editableLyrics ?? []).map((line, i) => (
-            <div key={i} className="lyrics-edit-row">
+            <div
+              key={i}
+              className={
+                'lyrics-edit-row' +
+                (i === currentLyricIdx ? ' current' : '') +
+                (i < currentLyricIdx ? ' past' : '')
+              }
+            >
               <input
                 className="lyrics-edit-time"
                 type="number"
