@@ -30,7 +30,19 @@ export class MicCapture {
     return this.ctx?.currentTime ?? 0;
   }
 
+  get state(): AudioContextState {
+    return this.ctx?.state ?? 'closed';
+  }
+
   async start(): Promise<void> {
+    // Create + resume the context FIRST, while we're still inside the user
+    // gesture (the Play button click). Awaiting getUserMedia's permission
+    // dialog drops us out of the gesture scope, after which some browsers
+    // won't let the context run — it stays suspended and never renders its
+    // nodes (so the worklet's process() is never called).
+    const ctx = new AudioContext();
+    await ctx.resume();
+
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
@@ -38,8 +50,6 @@ export class MicCapture {
         autoGainControl: true,
       },
     });
-    const ctx = new AudioContext();
-    await ctx.resume();
     await ctx.audioWorklet.addModule(processorUrl);
 
     const source = ctx.createMediaStreamSource(stream);

@@ -4,6 +4,7 @@ export interface DiagnosticsData {
   active: boolean;
   chunks: number;
   sampleRate: number;
+  state: AudioContextState;
   level: number; // 0..1 RMS of the latest chunk
   last: PitchResult | null;
 }
@@ -28,7 +29,7 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
     : 'no frames yet';
   return (
     <div className="diag">
-      mic: on · {d.sampleRate}Hz · {d.chunks} chunks · level {levelPct}% · {det}
+      mic: on · ctx {d.state} · {d.sampleRate}Hz · {d.chunks} chunks · level {levelPct}% · {det}
     </div>
   );
 }

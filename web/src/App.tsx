@@ -43,6 +43,7 @@ export default function App() {
     active: false,
     chunks: 0,
     sampleRate: 0,
+    state: 'closed',
     level: 0,
     last: null,
   });
@@ -126,6 +127,7 @@ export default function App() {
         active: true,
         chunks: chunksRef.current,
         sampleRate: cap.sampleRate,
+        state: cap.state,
         level: levelRef.current,
         last: liveRef.current?.last ?? null,
       });
