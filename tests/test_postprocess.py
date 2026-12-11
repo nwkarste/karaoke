@@ -6,7 +6,6 @@ from karaoke.postprocess import (
     fill_gaps,
     filter_lyrics_by_notes,
     filter_notes_by_lyrics,
-    fix_octaves,
     fix_octaves_spectral,
     gate_voicing,
     lyrics_mask,
@@ -74,24 +73,6 @@ def test_median_filter_preserves_unvoiced_gaps():
     out = median_filter(f0, k=5)
     assert np.all(out[5:9] == 0.0)
     assert np.all(out[:5] == 440.0) and np.all(out[9:] == 440.0)
-
-
-def test_fix_octaves_corrects_low_run():
-    # A run an octave below the context gets pulled up.
-    f0 = np.array([440.0] * 10 + [0.0] * 5 + [220.0] * 10)
-    out = fix_octaves(f0)
-    assert np.allclose(out[:10], 440.0)
-    assert np.allclose(out[15:], 440.0)
-
-
-def test_fix_octaves_leaves_correct_run_alone():
-    f0 = np.array([440.0] * 10 + [0.0] * 5 + [440.0] * 10)
-    out = fix_octaves(f0)
-    assert np.allclose(out[f0 > 0], 440.0)
-
-
-def test_fix_octaves_empty():
-    assert fix_octaves(np.zeros(10)).tolist() == [0.0] * 10
 
 
 def test_fill_gaps_bridges_short_gap_same_pitch():

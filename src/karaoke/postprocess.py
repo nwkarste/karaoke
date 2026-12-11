@@ -164,33 +164,6 @@ def fill_gaps(
     return f0, voice
 
 
-def fix_octaves(f0: np.ndarray) -> np.ndarray:
-    """Per-run octave correction.
-
-    For each contiguous voiced run, choose among {f0/2, f0, 2*f0} the
-    candidate whose run median is closest (in octaves) to a prior — the
-    previous run's corrected median, or the global voiced median for the
-    first run. This is a safety net; CREPE is usually already correct.
-    """
-    out = f0.copy()
-    voiced = f0 > 0
-    voiced_runs = list(runs(voiced))
-    if not voiced_runs:
-        return out
-    prior = float(np.median(f0[voiced]))
-    for s, e in voiced_runs:
-        run = f0[s:e]
-        m = float(np.median(run))
-        best, best_d = m, abs(np.log2(m / prior))
-        for cand in (m / 2.0, m * 2.0):
-            d = abs(np.log2(cand / prior))
-            if d < best_d:
-                best, best_d = cand, d
-        out[s:e] = run * (best / m)
-        prior = best
-    return out
-
-
 def fix_octaves_spectral(
     f0: np.ndarray,
     voice: np.ndarray,
@@ -205,9 +178,8 @@ def fix_octaves_spectral(
     """Spectral octave correction.
 
     CREPE sometimes locks onto a harmonic (an octave too high) or a
-    sub-harmonic (an octave too low), and the per-run heuristic in
-    ``fix_octaves`` can cascade on regional errors (a whole stretch sitting an
-    octave off). For each voiced frame, score the three candidates
+    sub-harmonic (an octave too low), and a whole stretch sitting an octave
+    off is the classic failure mode. For each voiced frame, score the three candidates
     ``{f0/2, f0, 2*f0}`` by their harmonic content — the mean spectral energy
     at F, 2F, 3F — and, if a neighbour clearly beats f0 by ``margin_db``,
     correct f0 to it. Restricting to these three candidates (rather than a
