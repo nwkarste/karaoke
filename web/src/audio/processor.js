@@ -18,10 +18,6 @@ class MicProcessor extends AudioWorkletProcessor {
     this.pos = 0;
     this.calls = 0;
     this.emitted = 0; // total samples streamed (diagnostics)
-    this.gain = 0; // monitor gain: 0 = silent, >0 = hear yourself
-    this.port.onmessage = (ev) => {
-      if (typeof ev.data === 'number') this.gain = ev.data;
-    };
   }
 
   process(inputs, outputs) {
@@ -32,21 +28,9 @@ class MicProcessor extends AudioWorkletProcessor {
       const in0 = inputs[0];
       const ch = in0 && in0[0];
 
-      stage = 'monitor-output';
+      stage = 'silence-output';
       const out = outputs[0] && outputs[0][0];
-      if (out) {
-        if (this.gain > 0 && ch) {
-          // Route the mic to the speakers at the chosen gain. Doing this
-          // inside the worklet (rather than a separate GainNode) avoids
-          // adding extra nodes to the AudioContext graph, which would
-          // increase per-callback processing time and lag the pitch
-          // detection.
-          const n = Math.min(ch.length, out.length);
-          for (let i = 0; i < n; i++) out[i] = ch[i] * this.gain;
-        } else {
-          out.fill(0);
-        }
-      }
+      if (out) out.fill(0);
 
       if (ch && ch.length > 0) {
         stage = 'accumulate';
