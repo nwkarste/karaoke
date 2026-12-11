@@ -84,8 +84,8 @@ npm run build      # type-check + production bundle in web/dist
 
 Open the dev URL, allow the microphone, then:
 
-1. **Load a reference** — pick a `*.ref.json` (e.g. `letitbe.ref.json` from
-   M0) or hit **Demo phrase** to try it without a file.
+1. **Load a reference** — pick a `*.ref.json` (e.g. `song.ref.json` produced by
+   the extractor) or hit **Demo phrase** to try it without a file.
 2. **Start mic** — the teal line is the reference melody, the orange line is
    your live voice, and the readout shows your note + cent deviation.
 
@@ -259,7 +259,7 @@ for n in ref.notes:
 
 ## Layout
 
-```
+```text
 src/karaoke/
   refio.py        Reference/Note data model + JSON I/O (the contract)
   separate.py     Demucs vocal separation (lazy torch import)

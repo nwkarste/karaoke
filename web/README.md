@@ -18,7 +18,7 @@ npm run build      # tsc type-check + production bundle in dist/
 
 1. Open the dev URL and allow the microphone when prompted.
 2. **Load reference…** — pick a `*.ref.json` produced by the Python extractor
-   (e.g. `../letitbe.ref.json`), or **Demo phrase** to try it with no file.
+   (e.g. `../song.ref.json`), or **Demo phrase** to try it with no file.
 3. **Start mic** — teal is the reference melody, orange is your live voice.
    The readout shows the target note, your note, and your cent deviation
    (green < 25¢, amber < 50¢, red beyond).
