@@ -195,6 +195,25 @@ export function PitchStrip({
     const m = view.mInv(cy);
     const shift = e.shiftKey;
 
+    // Middle click: place a new note at the clicked time/pitch (one undo step).
+    if (e.button === 1) {
+      e.preventDefault();
+      const midi = Math.round(m);
+      const start = clamp(t, 0, ref.duration);
+      const end = clamp(start + 0.5, 0, ref.duration);
+      const note: RefNote = {
+        i: ref.notes.length,
+        start,
+        end,
+        f0: midiToHz(midi),
+        midi,
+        name: midiToName(midi),
+      };
+      onNotesChange([...ref.notes, note].sort((a, b) => a.start - b.start));
+      onGestureEnd();
+      return;
+    }
+
     // Find the note under the cursor and which region (edge vs body).
     let hitIndex = -1;
     let region: 'edge-left' | 'edge-right' | 'move' = 'move';
