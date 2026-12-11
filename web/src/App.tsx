@@ -467,8 +467,11 @@ export default function App() {
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
   const startEditing = useCallback(() => {
-    if (!effRef) return;
-    setEditableNotes(effRef.notes.map((n) => ({ ...n })));
+    if (!effRef || !ref) return;
+    // Seed from the CANONICAL reference (untransposed), not effRef, so the
+    // octave slider — a singing/viewing preference — never bakes into the
+    // saved song. Editing always operates on the song's real register.
+    setEditableNotes(ref.notes.map((n) => ({ ...n })));
     // A local copy of the lyrics to edit (empty if the song has none).
     setEditableLyrics(lyrics ? lyrics.map((l) => ({ ...l })) : []);
     setEditTitle(serverSong?.title ?? effRef.source.replace(/\.\w+$/, ''));
@@ -479,7 +482,7 @@ export default function App() {
     setFuture([]);
     inGestureRef.current = false;
     setEditing(true);
-  }, [effRef, serverSong, lyrics]);
+  }, [effRef, ref, serverSong, lyrics]);
 
   const stopEditing = useCallback(() => {
     setEditing(false);
