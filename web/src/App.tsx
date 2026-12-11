@@ -61,10 +61,21 @@ export default function App() {
   const [offset, setOffset] = useState(0); // t_song = t_video + offset
   const [serverUrl, setServerUrl] = useState(() => {
     try {
-      return localStorage.getItem('karaoke.serverUrl') ?? '';
+      const stored = localStorage.getItem('karaoke.serverUrl');
+      if (stored) return stored;
     } catch {
-      return '';
+      /* ignore */
     }
+    // Served by the karaoke server (which hosts web/dist)? Default the Server
+    // URL to this origin so you don't have to type it — and can't mix up
+    // http/https. A stored value always wins.
+    try {
+      const { protocol, origin } = window.location;
+      if (protocol === 'http:' || protocol === 'https:') return origin;
+    } catch {
+      /* ignore */
+    }
+    return '';
   });
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
