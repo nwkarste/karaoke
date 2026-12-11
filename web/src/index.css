@@ -763,3 +763,60 @@ button.primary:hover:not(:disabled) {
 .phone-yt-status.phone-yt-error {
   color: #ff8a8a;
 }
+
+/* Main page: YouTube add, tucked at the bottom (out of the way). */
+.yt-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid #232b38;
+}
+
+.yt-input {
+  flex: 1;
+  padding: 8px 10px;
+  font-size: 14px;
+  border: 1px solid #333a45;
+  border-radius: 8px;
+  background: #12161c;
+  color: inherit;
+}
+
+.yt-add-btn {
+  padding: 8px 12px;
+  font-size: 14px;
+  border: 1px solid #2f5d54;
+  border-radius: 8px;
+  background: #10312b;
+  color: #6fe0b0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.yt-add-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.yt-status {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1a212b;
+  white-space: nowrap;
+}
+
+.yt-status.yt-queued,
+.yt-status.yt-processing {
+  color: #e8c66a;
+}
+
+.yt-status.yt-done {
+  color: #6fe0b0;
+}
+
+.yt-status.yt-error {
+  color: #ff8a8a;
+}

@@ -31,10 +31,13 @@ import { computeScore, type ScoreBreakdown } from './score';
 import {
   createSong,
   deleteSong,
+  getExtractJob,
   getSong,
   listSongs,
   saveSong,
+  submitExtractJob,
   trackUrl,
+  type ExtractJob,
   type Song,
   type LyricLine,
 } from './api';
@@ -110,6 +113,10 @@ export default function App() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
+  // YouTube -> reference extraction (same as the phone remote), tucked at the
+  // bottom of the page so it's out of the way during a session.
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -341,6 +348,50 @@ export default function App() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [serverUrl]);
+
+  // Submit a YouTube URL for extraction (queued, processed one at a time on
+  // the server). Same flow as the phone remote.
+  const submitYt = useCallback(async () => {
+    const url = ytUrl.trim();
+    if (!url || !serverUrl) return;
+    setYtJob({
+      id: '',
+      url,
+      status: 'queued',
+      title: null,
+      artist: null,
+      song_id: null,
+      error: null,
+      created_at: '',
+    });
+    try {
+      setYtJob(await submitExtractJob(serverUrl, url));
+    } catch (e) {
+      setYtJob(null);
+      setYtUrl('');
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [ytUrl, serverUrl]);
+
+  // Poll the extraction job while it's in progress; refresh the song list
+  // when it finishes.
+  useEffect(() => {
+    if (!ytJob || !serverUrl) return;
+    if (ytJob.status === 'done' || ytJob.status === 'error') return;
+    const t = setInterval(() => {
+      getExtractJob(serverUrl, ytJob.id)
+        .then((j) => {
+          setYtJob(j);
+          if (j.status === 'done') {
+            listSongs(serverUrl).then(setSongs).catch(() => {});
+            setYtJob(null);
+            setYtUrl('');
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [ytJob, serverUrl]);
 
   const loadSong = useCallback(
     (id: string) => {
@@ -1045,6 +1096,34 @@ export default function App() {
       <Readout refNote={refNote} latest={latest} now={pos} />
       <Score score={score} finished={finished} />
       {showDiag && <Diagnostics d={diag} />}
+      <div className="yt-add">
+        <input
+          className="yt-input"
+          type="url"
+          placeholder="Add a song from YouTube (https://youtube.com/watch?v=…)"
+          value={ytUrl}
+          onChange={(e) => setYtUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void submitYt();
+          }}
+        />
+        <button
+          className="yt-add-btn"
+          onClick={() => void submitYt()}
+          disabled={!ytUrl.trim() || (ytJob !== null && ytJob.status !== 'error')}
+        >
+          ➕ Add song
+        </button>
+        {ytJob && (
+          <span className={`yt-status yt-${ytJob.status}`}>
+            {ytJob.status === 'queued' && '⏳ Queued…'}
+            {ytJob.status === 'processing' &&
+              '⏳ Downloading & extracting… (can take a few minutes)'}
+            {ytJob.status === 'done' && `✅ Added ${ytJob.title ?? ''}`}
+            {ytJob.status === 'error' && `❌ ${ytJob.error ?? 'failed'}`}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
