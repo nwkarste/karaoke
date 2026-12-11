@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { EditBar } from './components/EditBar';
@@ -140,6 +140,7 @@ export default function App() {
   const chunksRef = useRef(0);
   const levelRef = useRef(0);
   const inGestureRef = useRef(false);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
   const editableNotesRef = useRef<RefNote[] | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const reconCurrentRef = useRef<string | null>(null);
@@ -188,6 +189,26 @@ export default function App() {
   const activeRef = editing && editRef ? editRef : effRef;
 
   const refNote = activeRef ? noteAt(activeRef, pos) : null;
+
+  // Index of the lyric line covering the current position (-1 if none).
+  // Used to highlight the current line and to auto-scroll.
+  const currentLyricIdx = useMemo(() => {
+    if (!lyrics || lyrics.length === 0) return -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      if (pos >= lyrics[i].start && pos < lyrics[i].end) return i;
+    }
+    return -1;
+  }, [pos, lyrics]);
+
+  // Auto-scroll the lyrics so the current line stays in view (only when the
+  // current line changes, not every frame).
+  useLayoutEffect(() => {
+    if (currentLyricIdx < 0) return;
+    const container = lyricsRef.current;
+    if (!container) return;
+    const el = container.children[currentLyricIdx] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [currentLyricIdx]);
 
   useEffect(() => {
     durRef.current = activeRef?.duration ?? 0;
@@ -529,6 +550,8 @@ export default function App() {
       })
         .then((song) => {
           setServerSong(song);
+          // Refresh the song list so the edited title/artist show in the picker.
+          setSongs((list) => list.map((s) => (s.id === song.id ? song : s)));
           setError(null);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
@@ -993,6 +1016,22 @@ export default function App() {
         onNotesChange={handleNotesChange}
         onGestureEnd={handleGestureEnd}
       />
+      {lyrics && lyrics.length > 0 && (
+        <div className="lyrics" ref={lyricsRef}>
+          {lyrics.map((line, i) => (
+            <div
+              key={i}
+              className={
+                'lyrics-line' +
+                (i === currentLyricIdx ? ' current' : '') +
+                (i < currentLyricIdx ? ' past' : '')
+              }
+            >
+              {line.text}
+            </div>
+          ))}
+        </div>
+      )}
       {editing && (
         <EditBar
           hasSelection={selected.length > 0}
@@ -1012,26 +1051,6 @@ export default function App() {
       )}
       <Readout refNote={refNote} latest={latest} now={pos} />
       <Score score={score} finished={finished} />
-      {lyrics && lyrics.length > 0 && (
-        <div className="lyrics">
-          {lyrics.map((line, i) => {
-            const isCurrent = pos >= line.start && pos < line.end;
-            const isPast = pos >= line.end;
-            return (
-              <div
-                key={i}
-                className={
-                  'lyrics-line' +
-                  (isCurrent ? ' current' : '') +
-                  (isPast ? ' past' : '')
-                }
-              >
-                {line.text}
-              </div>
-            );
-          })}
-        </div>
-      )}
       {showDiag && <Diagnostics d={diag} />}
     </div>
   );
