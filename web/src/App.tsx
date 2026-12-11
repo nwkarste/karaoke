@@ -183,6 +183,11 @@ export default function App() {
   const lyricsRef = useRef<HTMLDivElement | null>(null);
   const editableNotesRef = useRef<RefNote[] | null>(null);
   const sessionRef = useRef<Session | null>(null);
+  // Mirrors showDiag for the RAF loop (a stable closure can't see state
+  // updates); setDiag is gated on it so a hidden diagnostics panel doesn't
+  // force a full re-render every frame.
+  const showDiagRef = useRef(false);
+  showDiagRef.current = showDiag;
   const reconCurrentRef = useRef<string | null>(null);
   const reconPlayingRef = useRef(false);
   const reconRestartRef = useRef(0);
@@ -973,22 +978,26 @@ export default function App() {
         return;
       }
       setPos(t);
-      setDiag({
-        active: true,
-        chunks: chunksRef.current,
-        sampleRate: cap.sampleRate,
-        state: cap.state,
-        worklet: cap.debug,
-        workletError: cap.error,
-        level: levelRef.current,
-        last: liveRef.current?.last ?? null,
-        gate: liveRef.current
-          ? { peak: liveRef.current.peak, threshold: liveRef.current.threshold }
-          : null,
-        score: lastScoreDiagRef.current
-          ? { ...lastScoreDiagRef.current, points: scorePointsRef.current.length, pos: t }
-          : null,
-      });
+      // Only publish diagnostics while the panel is open — a fresh object
+      // every frame would re-render the whole tree for nothing otherwise.
+      if (showDiagRef.current) {
+        setDiag({
+          active: true,
+          chunks: chunksRef.current,
+          sampleRate: cap.sampleRate,
+          state: cap.state,
+          worklet: cap.debug,
+          workletError: cap.error,
+          level: levelRef.current,
+          last: liveRef.current?.last ?? null,
+          gate: liveRef.current
+            ? { peak: liveRef.current.peak, threshold: liveRef.current.threshold }
+            : null,
+          score: lastScoreDiagRef.current
+            ? { ...lastScoreDiagRef.current, points: scorePointsRef.current.length, pos: t }
+            : null,
+        });
+      }
       const pts = pointsRef.current;
       while (pts.length && pts[0].t < t - PRUNE_PAST) pts.shift();
       rafRef.current = requestAnimationFrame(loop);

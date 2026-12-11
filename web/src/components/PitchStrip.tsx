@@ -49,11 +49,16 @@ interface View {
   mInv: (py: number) => number;
 }
 
-/** Build a view for an explicit [t0, t0+span] window. */
-function computeViewAt(t0: number, span: number, ref: Reference): View {
-  const midis = ref.notes.map((n) => n.midi);
-  const lo = Math.max(36, (midis.length ? Math.min(...midis) : 48) - 2);
-  const hi = Math.min(96, (midis.length ? Math.max(...midis) : 72) + 2);
+/**
+ * Build a view for an explicit [t0, t0+span] window. lo/hi (the midi range)
+ * are computed once per reference by the caller — not per frame.
+ */
+function computeViewAt(
+  t0: number,
+  span: number,
+  lo: number,
+  hi: number,
+): View {
   return {
     t0,
     span,
@@ -67,11 +72,16 @@ function computeViewAt(t0: number, span: number, ref: Reference): View {
 }
 
 /** The playhead-following view (non-edit mode). */
-function computeView(now: number, ref: Reference): View {
+function computeView(
+  now: number,
+  ref: Reference,
+  lo: number,
+  hi: number,
+): View {
   const t0 = Math.max(0, now - PAST);
   const t1 = Math.min(ref.duration, Math.max(t0 + 1, now + FUTURE));
   const span = Math.max(1e-6, t1 - t0);
-  return computeViewAt(t0, span, ref);
+  return computeViewAt(t0, span, lo, hi);
 }
 
 interface Marquee {
@@ -128,6 +138,17 @@ export function PitchStrip({
     setViewT0(null);
   }, [editing]);
 
+  // The vertical (midi) range, computed once per reference — the playhead
+  // view is rebuilt every frame, so this must not re-scan the notes then.
+  const [lo, hi] = useMemo(() => {
+    if (!ref) return [36, 72] as const;
+    const midis = ref.notes.map((n) => n.midi);
+    return [
+      Math.max(36, (midis.length ? Math.min(...midis) : 48) - 2),
+      Math.min(96, (midis.length ? Math.max(...midis) : 72) + 2),
+    ] as const;
+  }, [ref]);
+
   // The current view window + transforms. In both modes the view follows the
   // playhead; in edit mode a manual scroll (viewT0 set) holds the window in
   // place until the playhead catches up (see the resume effect below).
@@ -136,10 +157,10 @@ export function PitchStrip({
     if (editing) {
       const maxT0 = Math.max(0, ref.duration - EDIT_SPAN);
       const t0 = clamp(viewT0 ?? now - PAST, 0, maxT0);
-      return computeViewAt(t0, EDIT_SPAN, ref);
+      return computeViewAt(t0, EDIT_SPAN, lo, hi);
     }
-    return computeView(now, ref);
-  }, [ref, now, editing, viewT0]);
+    return computeView(now, ref, lo, hi);
+  }, [ref, now, editing, viewT0, lo, hi]);
 
   // Scroll wheel -> horizontal scroll, in edit mode only, and only while the
   // Shift key is held. Sets a manual viewT0 (pausing the playhead-follow);
