@@ -236,8 +236,26 @@ def main() -> None:
     parser.add_argument("--db", default="karaoke.db", help="SQLite database path")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--ssl-certfile",
+        default=None,
+        help="TLS certificate file; enables HTTPS. Needed for microphone "
+        "access from a non-localhost origin (browsers block getUserMedia "
+        "over plain http://).",
+    )
+    parser.add_argument(
+        "--ssl-keyfile",
+        default=None,
+        help="TLS private key file (used together with --ssl-certfile).",
+    )
     args = parser.parse_args()
 
     init_db(args.db)
     app = create_app(args.db)
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        ssl_certfile=args.ssl_certfile,
+        ssl_keyfile=args.ssl_keyfile,
+    )

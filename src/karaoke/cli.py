@@ -61,11 +61,18 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     init_db(args.db)
     app = create_app(args.db)
+    scheme = "https" if args.ssl_certfile else "http"
     print(
-        f"serving karaoke references on http://{args.host}:{args.port} "
+        f"serving karaoke references on {scheme}://{args.host}:{args.port} "
         f"(db: {args.db})"
     )
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        ssl_certfile=args.ssl_certfile,
+        ssl_keyfile=args.ssl_keyfile,
+    )
     return 0
 
 
@@ -135,6 +142,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     sv.add_argument("--db", default="karaoke.db", help="SQLite database path")
     sv.add_argument("--host", default="127.0.0.1", help="bind address")
     sv.add_argument("--port", type=int, default=8000, help="bind port")
+    sv.add_argument(
+        "--ssl-certfile",
+        default=None,
+        help="TLS certificate file; enables HTTPS (needed for microphone "
+        "access from a non-localhost origin)",
+    )
+    sv.add_argument(
+        "--ssl-keyfile",
+        default=None,
+        help="TLS private key file (used with --ssl-certfile)",
+    )
     sv.set_defaults(func=_cmd_serve)
 
     args = parser.parse_args(argv)
