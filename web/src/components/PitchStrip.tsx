@@ -7,12 +7,13 @@ interface Props {
   points: PitchPoint[];
   now: number;
   running: boolean;
+  countdown: number | null;
 }
 
 const PAST = 2; // seconds of history shown left of the playhead
 const FUTURE = 8; // seconds shown ahead
 
-export function PitchStrip({ ref, points, now, running }: Props) {
+export function PitchStrip({ ref, points, now, running, countdown }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -22,7 +23,12 @@ export function PitchStrip({ ref, points, now, running }: Props) {
     draw(ctx, canvas.width, canvas.height, ref, points, now, running);
   }, [ref, points, now, running]);
 
-  return <canvas ref={canvasRef} width={960} height={440} className="strip" />;
+  return (
+    <div className="strip-wrap">
+      <canvas ref={canvasRef} width={960} height={440} className="strip" />
+      {countdown !== null && <div className="countdown">{countdown}</div>}
+    </div>
+  );
 }
 
 function draw(

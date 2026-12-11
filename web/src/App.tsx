@@ -25,6 +25,7 @@ export default function App() {
   const [ref, setRef] = useState<Reference | null>(null);
   const [playing, setPlaying] = useState(false);
   const [pos, setPos] = useState(0); // current song position (seconds)
+  const [countdown, setCountdown] = useState<number | null>(null);
   const [latest, setLatest] = useState<PitchPoint | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,6 +35,7 @@ export default function App() {
   const rafRef = useRef(0);
   const clockRef = useRef<Clock>({ captureTime: 0, song: 0 });
   const durRef = useRef(0);
+  const countdownTimerRef = useRef<number | null>(null);
 
   const refNote = ref ? noteAt(ref, pos) : null;
 
@@ -41,13 +43,25 @@ export default function App() {
     durRef.current = ref?.duration ?? 0;
   }, [ref]);
 
-  const loadRef = useCallback((r: Reference) => {
-    setRef(r);
-    setPos(0);
-    setLatest(null);
-    pointsRef.current = [];
-    setError(null);
+  const cancelCountdown = useCallback(() => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdown(null);
   }, []);
+
+  const loadRef = useCallback(
+    (r: Reference) => {
+      cancelCountdown();
+      setRef(r);
+      setPos(0);
+      setLatest(null);
+      pointsRef.current = [];
+      setError(null);
+    },
+    [cancelCountdown],
+  );
 
   const handleLoadFile = useCallback(
     async (file: File) => {
@@ -103,6 +117,7 @@ export default function App() {
   const play = useCallback(
     async (from: number) => {
       if (!ref) return;
+      cancelCountdown();
       try {
         const cap = await ensureCapture();
         clockRef.current = { captureTime: cap.time, song: from };
@@ -113,18 +128,43 @@ export default function App() {
         setError(e instanceof Error ? e.message : String(e));
       }
     },
-    [ref, ensureCapture, startLoop],
+    [ref, ensureCapture, startLoop, cancelCountdown],
   );
 
   const stop = useCallback(() => {
+    cancelCountdown();
     cancelAnimationFrame(rafRef.current);
     setPlaying(false);
-  }, []);
+  }, [cancelCountdown]);
 
   const restart = useCallback(() => {
     setPos(0);
     void play(0);
   }, [play]);
+
+  // Start a 3-second countdown, then play from song position `from`.
+  const startCountdown = useCallback(
+    (from: number) => {
+      if (!ref) return;
+      cancelCountdown();
+      setCountdown(3);
+      let count = 3;
+      countdownTimerRef.current = window.setInterval(() => {
+        count -= 1;
+        if (count > 0) {
+          setCountdown(count);
+        } else {
+          if (countdownTimerRef.current !== null) {
+            window.clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          setCountdown(null);
+          void play(from);
+        }
+      }, 1000);
+    },
+    [ref, cancelCountdown, play],
+  );
 
   // Seek: jump to song position t; if playing, rebase the clock so the
   // playhead follows the slider.
@@ -141,6 +181,10 @@ export default function App() {
   useEffect(
     () => () => {
       cancelAnimationFrame(rafRef.current);
+      if (countdownTimerRef.current !== null) {
+        window.clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
       captureRef.current?.stop();
       captureRef.current = null;
       liveRef.current = null;
@@ -160,16 +204,24 @@ export default function App() {
       <Controls
         ref={ref}
         playing={playing}
+        countdown={countdown}
         pos={pos}
         onPlay={() => void play(pos)}
         onStop={stop}
         onRestart={restart}
+        onCountdownPlay={() => startCountdown(pos)}
         onSeek={seek}
         onLoadFile={handleLoadFile}
         onLoadDemo={() => loadRef(demoReference())}
         error={error}
       />
-      <PitchStrip ref={ref} points={pointsRef.current} now={pos} running={playing} />
+      <PitchStrip
+        ref={ref}
+        points={pointsRef.current}
+        now={pos}
+        running={playing}
+        countdown={countdown}
+      />
       <Readout refNote={refNote} latest={latest} now={pos} />
     </div>
   );

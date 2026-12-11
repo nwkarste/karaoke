@@ -4,10 +4,12 @@ import type { Reference } from '../reference';
 interface Props {
   ref: Reference | null;
   playing: boolean;
+  countdown: number | null;
   pos: number;
   onPlay: () => void;
   onStop: () => void;
   onRestart: () => void;
+  onCountdownPlay: () => void;
   onSeek: (t: number) => void;
   onLoadFile: (file: File) => void;
   onLoadDemo: () => void;
@@ -23,10 +25,12 @@ function fmt(t: number): string {
 export function Controls({
   ref,
   playing,
+  countdown,
   pos,
   onPlay,
   onStop,
   onRestart,
+  onCountdownPlay,
   onSeek,
   onLoadFile,
   onLoadDemo,
@@ -35,6 +39,7 @@ export function Controls({
   const fileRef = useRef<HTMLInputElement>(null);
   const duration = ref?.duration ?? 0;
   const max = duration > 0 ? duration : 1;
+  const counting = countdown !== null;
 
   return (
     <div className="controls">
@@ -50,10 +55,10 @@ export function Controls({
             e.target.value = '';
           }}
         />
-        <button onClick={() => fileRef.current?.click()} disabled={playing}>
+        <button onClick={() => fileRef.current?.click()} disabled={playing || counting}>
           Load reference…
         </button>
-        <button onClick={onLoadDemo} disabled={playing}>
+        <button onClick={onLoadDemo} disabled={playing || counting}>
           Demo phrase
         </button>
         <span className="spacer" />
@@ -61,11 +66,26 @@ export function Controls({
         {error && <span className="error">{error}</span>}
       </div>
       <div className="row">
-        <button onClick={onRestart} disabled={!ref} title="Restart from the beginning">
+        <button
+          onClick={onRestart}
+          disabled={!ref || counting}
+          title="Restart from the beginning"
+        >
           ⏮ Restart
         </button>
-        <button className="primary" onClick={playing ? onStop : onPlay} disabled={!ref}>
-          {playing ? '⏹ Stop' : '▶ Play'}
+        <button
+          className="primary"
+          onClick={playing || counting ? onStop : onPlay}
+          disabled={!ref}
+        >
+          {playing || counting ? '⏹ Stop' : '▶ Play'}
+        </button>
+        <button
+          onClick={onCountdownPlay}
+          disabled={!ref || playing || counting}
+          title="Count down 3·2·1, then play from the current position"
+        >
+          ⏱ 3s
         </button>
         <input
           className="seek"
@@ -75,7 +95,7 @@ export function Controls({
           step={0.01}
           value={Math.min(pos, max)}
           onChange={(e) => onSeek(parseFloat(e.target.value))}
-          disabled={!ref}
+          disabled={!ref || counting}
         />
         <span className="time">
           {fmt(pos)} / {fmt(duration)}
