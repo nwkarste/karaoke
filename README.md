@@ -207,14 +207,25 @@ URL and hit **Add song**. The server queues the request and processes jobs
 2. check the duration — videos longer than **10 minutes** are rejected,
 3. download the audio with `yt-dlp` (converted to mp3),
 4. run the extraction pipeline (reference + instrumental backing track),
-5. store it in the database (idempotent by title+artist).
+5. fetch the **timestamped lyrics** — YouTube auto-captions if available,
+   otherwise generated from the audio with **faster-whisper**,
+6. store it in the database (idempotent by title+artist).
 
 The phone polls the job and shows its progress (queued → downloading/
-extracting → done). When it finishes, the song appears in the shared library.
+extracting → done). When it finishes, the song appears in the shared library
+with its lyrics, which the karaoke page displays in sync with playback.
 
 The server needs **`yt-dlp`** (and **`ffmpeg`**, for the mp3 conversion)
 installed. The URL is sanitized and passed to `yt-dlp` as a list of arguments
 (never through a shell), so a hostile URL can't inject commands.
+
+**Lyrics:** most — but not all — videos have YouTube closed captions. When
+they do, the server fetches them (timestamped `json3` auto-captions). When a
+video has **no captions**, the server falls back to transcribing the audio
+with **faster-whisper** (the `extract` extra; model size via
+`$KARAOKE_WHISPER_MODEL`, default `small`). The first Whisper model download
+comes from HuggingFace. Lyrics are optional — if neither source is available,
+the song is still stored, just without lyrics.
 
 ```sh
 # API (used by the phone; you can also call it directly)

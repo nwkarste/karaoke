@@ -18,8 +18,10 @@ dependencies = [
 
 # tensorflow is declared here because crepe 0.0.16 fails to declare it
 # (it lazy-imports tensorflow, so pip can't discover it).
+# faster-whisper generates timestamped lyrics for songs without YouTube
+# captions (a fallback in the extraction pipeline; optional at runtime).
 [project.optional-dependencies]
-extract = ["demucs", "crepe", "tensorflow"]
+extract = ["demucs", "crepe", "tensorflow", "faster-whisper"]
 plot = ["matplotlib"]
 serve = ["fastapi", "uvicorn[standard]"]
 dev = ["pytest", "fastapi", "uvicorn[standard]", "httpx"]

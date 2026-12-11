@@ -153,6 +153,21 @@ def _fetch_lyrics(url: str, workdir: Path) -> list[dict[str, Any]] | None:
     return lyrics or None
 
 
+def _generate_lyrics(mp3_path: str) -> list[dict[str, Any]] | None:
+    """Generate timestamped lyrics from the audio (faster-whisper fallback).
+
+    Used when a video has no YouTube closed captions. Returns ``None`` if
+    faster-whisper is not installed or the transcription fails — lyrics are
+    optional, so a failure here is not an error for the job.
+    """
+    try:
+        from .transcribe import transcribe
+
+        return transcribe(mp3_path) or None
+    except Exception:
+        return None
+
+
 class YouTubeExtractor:
     """Processes YouTube->reference jobs one at a time on a worker thread."""
 
@@ -219,8 +234,11 @@ class YouTubeExtractor:
             track_bytes = (
                 Path(inst_path).read_bytes() if os.path.exists(inst_path) else None
             )
-            # 5. fetch the timestamped lyrics (auto-subtitles), if available.
+            # 5. fetch the timestamped lyrics (auto-subtitles), if available;
+            #    otherwise generate our own from the audio (faster-whisper).
             lyrics = _fetch_lyrics(job.url, self.workdir)
+            if lyrics is None and mp3_path:
+                lyrics = _generate_lyrics(mp3_path)
             # 6. store in the database (idempotent by title+artist).
             conn = connect(self.db_path)
             try:
