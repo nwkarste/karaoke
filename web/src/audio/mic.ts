@@ -24,7 +24,6 @@ export interface WorkletDebug {
 export class MicCapture {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
-  private monitorGain: GainNode | null = null;
   private node: AudioWorkletNode | null = null;
   private workletDebug: WorkletDebug | null = null;
   private workletError: string | null = null;
@@ -98,32 +97,28 @@ export class MicCapture {
       });
     };
     source.connect(node);
-    // The node must reach the destination to be rendered; the processor
-    // outputs silence, so this is inaudible.
+    // The node must reach the destination to be rendered. The processor
+    // outputs silence by default (gain=0); setMonitorVolume() raises the
+    // gain inside the worklet so the singer can hear themselves. Doing the
+    // gain inside the worklet (rather than a separate GainNode) avoids
+    // adding extra nodes to the AudioContext graph, which would increase
+    // per-callback processing time and lag the pitch detection.
     node.connect(ctx.destination);
-
-    // Monitor path: source -> gain -> destination. The gain starts at 0
-    // (silent) so the mic is inaudible by default; setMonitorVolume()
-    // raises it when the user wants to hear themselves.
-    const monitorGain = ctx.createGain();
-    monitorGain.gain.value = 0;
-    source.connect(monitorGain);
-    monitorGain.connect(ctx.destination);
 
     this.ctx = ctx;
     this.stream = stream;
-    this.monitorGain = monitorGain;
     this.node = node;
   }
 
   /**
    * Set the monitor ("hear myself") volume. 0 mutes the mic on the output;
    * 0..1 controls how loud the singer's voice is on the speakers along
-   * with the backing track.
+   * with the backing track. The gain is applied inside the worklet (not a
+   * separate GainNode) to avoid extra graph processing lag.
    */
   setMonitorVolume(v: number): void {
-    if (this.monitorGain) {
-      this.monitorGain.gain.value = Math.min(1, Math.max(0, v));
+    if (this.node) {
+      this.node.port.postMessage(Math.min(1, Math.max(0, v)));
     }
   }
 
