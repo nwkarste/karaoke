@@ -39,6 +39,16 @@ def _generate_lyrics(song: Path) -> list[dict] | None:
     return None
 
 
+def _audio_duration(path: Path) -> float | None:
+    """The file's duration in seconds (cheap header read), or None."""
+    try:
+        import soundfile as sf
+
+        return float(sf.info(str(path)).duration)
+    except Exception:
+        return None
+
+
 def _cmd_extract(args: argparse.Namespace) -> int:
     from .extract import extract
     from .plot import plot_reference
@@ -55,10 +65,59 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         fd, instrumental_out = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
 
-    # Optional lyrics (faster-whisper). Generated from the original mix so
-    # they can drive the lyrics-aware note gating (same as the web YouTube
-    # path). Instrumental hallucinations are filtered in transcribe().
-    lyrics = _generate_lyrics(song) if args.lyrics else None
+    # Optional lyrics. Three modes (same contract as the web YouTube path):
+    #   whisper — faster-whisper on the original mix (default; instrumental
+    #             hallucinations are filtered in transcribe());
+    #   online  — official synced lyrics from LRCLIB, looked up by
+    #             --artist/--title (or the filename). UNVERIFIED: no local
+    #             transcription to check it against, so a wrong-song match
+    #             is possible when the metadata is unreliable;
+    #   both    — whisper first, then LRCLIB; the online sheet is accepted
+    #             ONLY when verified against the transcription (a high
+    #             fraction of transcribed words must appear in it).
+    # Lyrics drive the lyrics-aware note gating and are stored with --db.
+    lyrics: list[dict] | None = None
+    # The matched LRCLIB entry, when a verified online match was accepted
+    # (canonical artist/title — the filename is often just as unreliable).
+    lyrics_meta: dict | None = None
+    if args.lyrics:
+        if args.lyrics == "whisper":
+            lyrics = _generate_lyrics(song)
+            if lyrics:
+                print(f"lyrics ready ({len(lyrics)} lines, source=whisper)")
+        else:
+            from .lyrics_online import fetch_lyrics, parse_candidates, select_lyrics
+
+            # The filename is often "Artist - Title" — parse it into lookup
+            # candidates; --artist (when given) is a better artist guess.
+            cands = parse_candidates(song.stem, args.artist or "")
+            duration = _audio_duration(song)
+            if args.lyrics == "online":
+                match = fetch_lyrics(cands, duration=duration)
+                lyrics = match[0] if match else None
+                if lyrics:
+                    print(
+                        f"lyrics ready ({len(lyrics)} lines, source=lrclib, "
+                        "unverified)"
+                    )
+                else:
+                    print(
+                        "warning: no online lyrics found for this song",
+                        file=sys.stderr,
+                    )
+            else:  # "both" — verified online, whisper fallback
+                whisper_lines = _generate_lyrics(song)
+                lyrics, source, lyrics_meta = select_lyrics(
+                    whisper_lines, cands, duration=duration
+                )
+                if lyrics:
+                    print(f"lyrics ready ({len(lyrics)} lines, source={source})")
+                else:
+                    print(
+                        "warning: no lyrics available (whisper failed and no "
+                        "verified online match)",
+                        file=sys.stderr,
+                    )
 
     try:
         ref = extract(
@@ -115,8 +174,13 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             track = load_track(instrumental_out)
             if track:
                 track_bytes, track_format = track
-        title = args.title or song.stem
-        artist = args.artist or ""
+        # A verified online match carries canonical artist/title — prefer
+        # it over the filename when the user didn't give explicit values
+        # (LRCLIB entries use camelCase field names).
+        meta_title = (lyrics_meta or {}).get("trackName")
+        meta_artist = (lyrics_meta or {}).get("artistName")
+        title = args.title or meta_title or song.stem
+        artist = args.artist or meta_artist or ""
         from .server import connect, upsert_song
 
         conn = connect(args.db)
@@ -330,11 +394,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     ex.add_argument(
         "--lyrics",
-        action="store_true",
-        help="generate timestamped lyrics with faster-whisper and use them "
-        "for lyrics-aware note gating (stricter outside the lyric timings); "
-        "also stores the lyrics when --db is used (same as the web YouTube "
-        "extraction path)",
+        nargs="?",
+        const="whisper",
+        default=None,
+        choices=["whisper", "online", "both"],
+        help="timestamped lyrics for lyrics-aware note gating (stricter "
+        "outside the lyric timings); also stored when --db is used. Modes: "
+        "whisper (bare --lyrics; faster-whisper on the audio, same as the "
+        "web YouTube path), online (official synced lyrics from LRCLIB, "
+        "looked up by --artist/--title or the filename — unverified), both "
+        "(whisper first, LRCLIB accepted only when verified against the "
+        "transcription)",
     )
     ex.add_argument(
         "--plot",

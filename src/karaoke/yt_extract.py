@@ -276,9 +276,31 @@ class YouTubeExtractor:
             # Use the language from yt-dlp (e.g. "en", "ko"); default to
             # English when not present.
             lyrics = _generate_lyrics(mp3_path, language=_language_of(info))
+            # Enhancement: official synced lyrics from LRCLIB, accepted ONLY
+            # when verified against the transcription. YouTube titles/
+            # channels are unreliable ("Artist - Song" in the title,
+            # unrelated channel), so an unverified lookup could be the wrong
+            # song and corrupt the lyrics-aware note gating.
+            lyrics_source = "whisper" if lyrics else "none"
+            if lyrics:
+                from .lyrics_online import parse_candidates, select_lyrics
+
+                cands = parse_candidates(job.title or "", job.artist or "")
+                lines, src, meta = select_lyrics(lyrics, cands, duration=duration)
+                if src == "lrclib" and meta:
+                    lyrics, lyrics_source = lines, "lrclib"
+                    # The verified match carries canonical metadata — the
+                    # YouTube title/channel is unreliable, so prefer it for
+                    # the stored song. This also makes the title+artist
+                    # upsert merge re-adds of the same song into one row.
+                    # (LRCLIB entries use camelCase field names.)
+                    if meta.get("trackName"):
+                        job.title = meta["trackName"]
+                    if meta.get("artistName"):
+                        job.artist = meta["artistName"]
             log.info(
-                "job %s: lyrics ready (%d lines)",
-                job.id, len(lyrics) if lyrics else 0,
+                "job %s: lyrics ready (%d lines, source=%s)",
+                job.id, len(lyrics) if lyrics else 0, lyrics_source,
             )
             # 5. extract the reference + instrumental backing track, with
             #    lyrics-aware gating (stricter outside the lyric timings,

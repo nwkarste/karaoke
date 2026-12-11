@@ -207,8 +207,9 @@ URL and hit **Add song**. The server queues the request and processes jobs
 2. check the duration — videos longer than **10 minutes** are rejected,
 3. download the audio with `yt-dlp` (converted to mp3),
 4. run the extraction pipeline (reference + instrumental backing track),
-5. fetch the **timestamped lyrics** — YouTube auto-captions if available,
-   otherwise generated from the audio with **faster-whisper**,
+5. fetch the **timestamped lyrics** — generated from the audio with
+   **faster-whisper**, then enhanced with official synced lyrics from
+   **LRCLIB** when they can be verified against the transcription,
 6. store it in the database (idempotent by title+artist).
 
 The phone polls the job and shows its progress (queued → downloading/
@@ -219,13 +220,23 @@ The server needs **`yt-dlp`** (and **`ffmpeg`**, for the mp3 conversion)
 installed. The URL is sanitized and passed to `yt-dlp` as a list of arguments
 (never through a shell), so a hostile URL can't inject commands.
 
-**Lyrics:** most — but not all — videos have YouTube closed captions. When
-they do, the server fetches them (timestamped `json3` auto-captions). When a
-video has **no captions**, the server falls back to transcribing the audio
-with **faster-whisper** (the `extract` extra; model size via
-`$KARAOKE_WHISPER_MODEL`, default `small`). The first Whisper model download
-comes from HuggingFace. Lyrics are optional — if neither source is available,
-the song is still stored, just without lyrics.
+**Lyrics:** the server transcribes the audio with **faster-whisper** (the
+`extract` extra; model size via `$KARAOKE_WHISPER_MODEL`, default `medium`).
+The first Whisper model download comes from HuggingFace. It then looks up
+official time-synced lyrics on **LRCLIB** (free, keyless) by the video's
+title/channel. YouTube titles and channels are unreliable (often
+"Artist - Song" with an unrelated channel), so an online match is accepted
+**only when verified against the transcription** — a high fraction of the
+transcribed words must appear in the fetched sheet. A transcript too short
+for that is given a stricter chance: every line must text-match the sheet at
+one consistent time offset (this rescues songs Whisper only half-hears —
+e.g. a 3-line hook transcript that lines up with the official chorus). When
+verification fails (or the lookup misses), the Whisper lyrics are kept. A
+verified match also **corrects the stored title/artist** to the canonical
+ones from the lyrics database (the YouTube title/channel is unreliable —
+and the same song re-added from a different video then merges into one
+row). Lyrics are optional — if no source is available, the song is still
+stored, just without lyrics.
 
 ```sh
 # API (used by the phone; you can also call it directly)
