@@ -121,6 +121,9 @@ export default function App() {
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   // A local copy of the lyrics while editing (null when not editing).
   const [editableLyrics, setEditableLyrics] = useState<LyricLine[] | null>(null);
+  // Indices of the lyric lines selected for a bulk time-shift.
+  const [selectedLyrics, setSelectedLyrics] = useState<number[]>([]);
+  const [lyricShift, setLyricShift] = useState(0);
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
@@ -497,6 +500,8 @@ export default function App() {
     setEditableNotes(ref.notes.map((n) => ({ ...n })));
     // A local copy of the lyrics to edit (empty if the song has none).
     setEditableLyrics(lyrics ? lyrics.map((l) => ({ ...l })) : []);
+    setSelectedLyrics([]);
+    setLyricShift(0);
     setEditTitle(serverSong?.title ?? effRef.source.replace(/\.\w+$/, ''));
     setEditArtist(serverSong?.artist ?? '');
     setSelected([]);
@@ -511,6 +516,8 @@ export default function App() {
     setEditing(false);
     setEditableNotes(null);
     setEditableLyrics(null);
+    setSelectedLyrics([]);
+    setLyricShift(0);
     setSelected([]);
     setLockAxis('none');
     setPast([]);
@@ -560,6 +567,29 @@ export default function App() {
       return [...base, { start, end: start + 2, text: '' }];
     });
   }, []);
+
+  const toggleLyricSelect = useCallback((i: number) => {
+    setSelectedLyrics((prev) =>
+      prev.includes(i) ? prev.filter((j) => j !== i) : [...prev, i],
+    );
+  }, []);
+
+  // Shift the start/end of every selected lyric line by `delta` seconds
+  // (clamped so a line can't start before 0:00).
+  const shiftSelectedLyrics = useCallback(
+    (delta: number) => {
+      setEditableLyrics((prev) => {
+        if (!prev) return prev;
+        return prev.map((l, i) => {
+          if (!selectedLyrics.includes(i)) return l;
+          const newStart = Math.max(0, l.start + delta);
+          const newEnd = Math.max(newStart, l.end + delta);
+          return { ...l, start: newStart, end: newEnd };
+        });
+      });
+    },
+    [selectedLyrics],
+  );
 
   const addNote = useCallback(() => {
     if (!editableNotes || !effRef) return;
@@ -1166,15 +1196,55 @@ export default function App() {
       {/* Timestamped lyrics — editable in edit mode, read-only otherwise */}
       {editing ? (
         <div className="lyrics-edit">
+          <div className="lyrics-edit-tools">
+            <button
+              className="lyrics-edit-tool"
+              onClick={() =>
+                setSelectedLyrics((editableLyrics ?? []).map((_, i) => i))
+              }
+            >
+              Select all
+            </button>
+            <button
+              className="lyrics-edit-tool"
+              onClick={() => setSelectedLyrics([])}
+            >
+              Clear
+            </button>
+            <span className="lyrics-edit-tools-label">
+              Shift {selectedLyrics.length} selected by
+            </span>
+            <input
+              className="lyrics-edit-shift"
+              type="number"
+              step="0.1"
+              value={lyricShift}
+              onChange={(e) => setLyricShift(parseFloat(e.target.value) || 0)}
+            />
+            <button
+              className="lyrics-edit-apply"
+              onClick={() => shiftSelectedLyrics(lyricShift)}
+              disabled={selectedLyrics.length === 0}
+            >
+              Shift
+            </button>
+          </div>
           {(editableLyrics ?? []).map((line, i) => (
             <div
               key={i}
               className={
                 'lyrics-edit-row' +
                 (i === currentLyricIdx ? ' current' : '') +
-                (i < currentLyricIdx ? ' past' : '')
+                (i < currentLyricIdx ? ' past' : '') +
+                (selectedLyrics.includes(i) ? ' selected' : '')
               }
             >
+              <input
+                type="checkbox"
+                className="lyrics-edit-check"
+                checked={selectedLyrics.includes(i)}
+                onChange={() => toggleLyricSelect(i)}
+              />
               <input
                 className="lyrics-edit-time"
                 type="number"
