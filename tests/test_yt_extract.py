@@ -1,10 +1,13 @@
 """Tests for the YouTube->reference extraction queue (sanitization + jobs)."""
 from __future__ import annotations
 
+import pytest
+
 from karaoke.yt_extract import (
     MAX_DURATION_S,
     ExtractJob,
     YouTubeExtractor,
+    _parse_duration,
     is_youtube_url,
 )
 
@@ -64,3 +67,26 @@ def test_submit_queues_a_valid_url():
     # The worker thread picks the job up in the background (and marks it an
     # error, since there's no real yt-dlp target here) — that's fine; this
     # test only checks that the job was queued and is tracked.
+
+
+def test_parse_duration_plain_seconds():
+    assert _parse_duration("90") == 90.0
+    assert _parse_duration("  90  ") == 90.0
+
+
+def test_parse_duration_minutes_seconds():
+    # The exact format that triggered the original bug: '3:18' -> 198s.
+    assert _parse_duration("3:18") == 198.0
+    assert _parse_duration("1:30") == 90.0
+    assert _parse_duration("0:05") == 5.0
+
+
+def test_parse_duration_hours_minutes_seconds():
+    assert _parse_duration("1:02:33") == 3753.0
+    assert _parse_duration("2:00:00") == 7200.0
+
+
+def test_parse_duration_rejects_garbage():
+    for bad in ("", "   ", "abc", "1:2:3:4", "3:x"):
+        with pytest.raises(ValueError):
+            _parse_duration(bad)

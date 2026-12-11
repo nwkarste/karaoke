@@ -86,9 +86,29 @@ def _ytdlp(*args: str) -> str:
     return res.stdout
 
 
+def _parse_duration(s: str) -> float:
+    """Parse a yt-dlp duration string into seconds.
+
+    ``yt-dlp --get-duration`` emits a human-readable string, not a number:
+    ``"90"`` (plain seconds), ``"3:18"`` (M:SS), or ``"1:02:33"`` (H:MM:SS).
+    """
+    s = s.strip()
+    if not s:
+        raise ValueError("empty duration")
+    if s.isdigit():
+        return float(s)
+    parts = s.split(":")
+    if len(parts) not in (2, 3):
+        raise ValueError(f"unrecognized duration: {s!r}")
+    total = 0.0
+    for p in parts:
+        total = total * 60 + float(p)
+    return total
+
+
 def _get_duration(url: str) -> float:
     """The video's duration in seconds (via yt-dlp)."""
-    return float(_ytdlp("--get-duration", url).strip())
+    return _parse_duration(_ytdlp("--get-duration", url))
 
 
 def _get_meta(url: str) -> tuple[str, str]:
