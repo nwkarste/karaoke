@@ -553,12 +553,6 @@ button.primary:hover:not(:disabled) {
   border-radius: 6px;
 }
 
-.session-qr-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #e6e9ef;
-}
-
 .session-qr-url {
   width: 168px;
   box-sizing: border-box;

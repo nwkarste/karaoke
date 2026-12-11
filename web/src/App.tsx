@@ -959,7 +959,7 @@ export default function App() {
         <div className="session-qr">
           <QrCode
             value={`${phoneBaseUrl.replace(/\/+$/, '')}/?code=${sessionCode}#/phone`}
-            size={140}
+            size={104}
             title="Scan to join from a phone"
           />
           <input
@@ -969,7 +969,6 @@ export default function App() {
             onChange={(e) => setPhoneBaseUrl(e.target.value)}
             title="Phone join URL (plain HTTP — phones don't use the mic/cert)"
           />
-          <div className="session-qr-label">📡 {sessionCode} · scan to join</div>
         </div>
       )}
       <header>
