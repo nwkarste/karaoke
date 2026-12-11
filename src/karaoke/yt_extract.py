@@ -112,6 +112,23 @@ def _ytdlp(*args: str) -> str:
     return res.stdout
 
 
+def _language_of(info: dict[str, Any]) -> str:
+    """The Whisper language code for a yt-dlp info dict.
+
+    ``language_code`` is the scalar ISO 639-1 string (e.g. ``"en"``). The
+    ``language`` field is a LIST of ISO 639-2 codes (e.g. ``["eng"]``), so it
+    can't be passed to Whisper directly — it's only a fallback source for the
+    first code. Defaults to ``"en"`` when neither is present.
+    """
+    lang = info.get("language_code")
+    if isinstance(lang, str) and lang:
+        return lang
+    langs = info.get("language")
+    if isinstance(langs, (list, tuple)) and langs:
+        return str(langs[0])
+    return "en"
+
+
 def _get_info(url: str) -> dict[str, Any]:
     """Fetch the video's metadata as a dict (via ``yt-dlp -J``).
 
@@ -240,8 +257,7 @@ class YouTubeExtractor:
             log.info("job %s: [4/6] generating lyrics (faster-whisper)…", job.id)
             # Use the language from yt-dlp (e.g. "en", "ko"); default to
             # English when not present.
-            lang = info.get("language") or "en"
-            lyrics = _generate_lyrics(mp3_path, language=lang) if mp3_path else None
+            lyrics = _generate_lyrics(mp3_path, language=_language_of(info))
             log.info(
                 "job %s: lyrics ready (%d lines)",
                 job.id, len(lyrics) if lyrics else 0,

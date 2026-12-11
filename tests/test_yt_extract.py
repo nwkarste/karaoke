@@ -5,6 +5,7 @@ from karaoke.yt_extract import (
     MAX_DURATION_S,
     ExtractJob,
     YouTubeExtractor,
+    _language_of,
     is_youtube_url,
     strip_query,
 )
@@ -54,6 +55,22 @@ def test_is_youtube_url_rejects_non_youtube():
 
 def test_max_duration_is_ten_minutes():
     assert MAX_DURATION_S == 600.0
+
+
+def test_language_of_prefers_scalar_language_code():
+    # language_code is the ISO 639-1 string Whisper wants.
+    assert _language_of({"language_code": "ko", "language": ["kor"]}) == "ko"
+    assert _language_of({"language_code": "en"}) == "en"
+
+
+def test_language_of_falls_back_to_language_list():
+    # The `language` field is a LIST (ISO 639-2) — take the first code.
+    assert _language_of({"language": ["eng", "und"]}) == "eng"
+    # No language info at all -> default English.
+    assert _language_of({}) == "en"
+    # A stray scalar in `language` (not the real shape) is ignored.
+    assert _language_of({"language": "en"}) == "en"
+    assert _language_of({"language": []}) == "en"
 
 
 def test_extract_job_to_dict_shape():
