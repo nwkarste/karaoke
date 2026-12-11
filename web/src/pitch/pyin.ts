@@ -21,6 +21,63 @@ export interface PitchParams {
   minFreq: number;
   maxFreq: number;
   clarity: number; // a key max must be >= clarity * nMax to be accepted
+  maxFlatness: number; // reject frames whose spectral flatness exceeds this
+}
+
+// In-place iterative radix-2 Cooley-Tukey FFT. re/im must be the same power-of-two length.
+function fft(re: Float32Array, im: Float32Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = i + k + len / 2;
+        const vr = re[b] * cr - im[b] * ci;
+        const vi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi;
+        re[a] += vr; im[a] += vi;
+        const nr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+/**
+ * Spectral flatness: geometric mean / arithmetic mean of the power spectrum
+ * (DC excluded). ~0 for a peaky/tonal spectrum (voiced), approaching 1 for a
+ * flat/noise-like spectrum (voiceless fricatives such as "S").
+ */
+export function spectralFlatness(x: Float32Array): number {
+  const n = x.length;
+  const re = new Float32Array(n);
+  const im = new Float32Array(n);
+  // Hann window to reduce spectral leakage (which would raise a tone's flatness).
+  for (let i = 0; i < n; i++) {
+    re[i] = x[i] * (0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1))));
+  }
+  fft(re, im);
+  let sumLog = 0, sumLin = 0, count = 0;
+  for (let k = 1; k < n / 2; k++) {
+    const p = re[k] * re[k] + im[k] * im[k];
+    if (p <= 0) return 0; // a zero bin means a very peaky spectrum
+    sumLog += Math.log(p);
+    sumLin += p;
+    count++;
+  }
+  if (count === 0) return 0;
+  return Math.exp(sumLog / count) / (sumLin / count);
 }
 
 export interface PitchResult {
@@ -35,6 +92,7 @@ export const DEFAULT_PITCH: Omit<PitchParams, 'sampleRate'> = {
   minFreq: 65, // C2
   maxFreq: 1050,
   clarity: 0.9,
+  maxFlatness: 0.1,
 };
 
 // Global NSDF maximum below this is treated as unvoiced.
@@ -89,6 +147,12 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
   }
 
   if (nMax < MIN_CLARITY) return { f0: 0, voiced: false, clarity: 0, rms };
+
+  // Spectral flatness: reject noise-like (voiceless fricative) frames that the
+  // NSDF happens to lock onto — e.g. the broadband "S" that spikes to the top.
+  if (spectralFlatness(x) > p.maxFlatness) {
+    return { f0: 0, voiced: false, clarity: 0, rms };
+  }
 
   // Key maxima: local maxima of NSDF.
   const keyMaxima: number[] = [];
