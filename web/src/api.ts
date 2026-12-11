@@ -128,6 +128,39 @@ export function uploadTrack(
   );
 }
 
+/** A YouTube->reference extraction job and its progress. */
+export interface ExtractJob {
+  id: string;
+  url: string;
+  /** queued | processing | done | error */
+  status: string;
+  title: string | null;
+  artist: string | null;
+  song_id: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+/** Submit a YouTube URL for extraction (queued, processed one at a time). */
+export function submitExtractJob(
+  base: string,
+  url: string,
+): Promise<ExtractJob> {
+  return request<ExtractJob>(base, '/api/extract-jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+}
+
+/** Poll the status of a submitted extraction job. */
+export function getExtractJob(base: string, id: string): Promise<ExtractJob> {
+  return request<ExtractJob>(
+    base,
+    `/api/extract-jobs/${encodeURIComponent(id)}`,
+  );
+}
+
 /** Read a File's bytes as a base64 string (for track upload). */
 export function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

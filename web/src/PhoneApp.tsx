@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { listSongs, type Song } from './api';
+import {
+  getExtractJob,
+  listSongs,
+  submitExtractJob,
+  type ExtractJob,
+  type Song,
+} from './api';
 import { Session, type SessionState } from './session';
 import { SongPicker } from './components/SongPicker';
 
@@ -25,6 +31,8 @@ export function PhoneApp() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
   const sessionRef = useRef<Session | null>(null);
 
   // Load the song list (for names + the picker).
@@ -40,6 +48,25 @@ export function PhoneApp() {
       alive = false;
     };
   }, [serverUrl]);
+
+  // Poll a YouTube extraction job while it's in progress; refresh the song
+  // list when it finishes.
+  useEffect(() => {
+    if (!ytJob || ytJob.status === 'done' || ytJob.status === 'error') return;
+    const t = setInterval(() => {
+      getExtractJob(serverUrl, ytJob.id)
+        .then((j) => {
+          setYtJob(j);
+          if (j.status === 'done') {
+            listSongs(serverUrl).then(setSongs).catch(() => {});
+            setYtJob(null);
+            setYtUrl('');
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [ytJob, serverUrl]);
 
   // Close the socket on unmount.
   useEffect(() => () => sessionRef.current?.close(), []);
@@ -77,6 +104,26 @@ export function PhoneApp() {
 
   const queuePending = () => {
     if (pending) send('queue', pending);
+  };
+
+  const submitYt = async () => {
+    const url = ytUrl.trim();
+    if (!url) return;
+    setYtJob({
+      id: '',
+      url,
+      status: 'queued',
+      title: null,
+      artist: null,
+      song_id: null,
+      error: null,
+      created_at: '',
+    });
+    try {
+      setYtJob(await submitExtractJob(serverUrl, url));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   // Join screen.
@@ -171,6 +218,36 @@ export function PhoneApp() {
         <button className="phone-btn" onClick={queuePending} disabled={!pending}>
           ➕ Queue{pending ? `: ${songName(songs, pending)}` : ''}
         </button>
+      </div>
+
+      <div className="phone-add">
+        <div className="phone-queue-label">Add from YouTube</div>
+        <input
+          className="phone-yt-input"
+          type="url"
+          placeholder="https://youtube.com/watch?v=…"
+          value={ytUrl}
+          onChange={(e) => setYtUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void submitYt();
+          }}
+        />
+        <button
+          className="phone-btn"
+          onClick={() => void submitYt()}
+          disabled={!ytUrl.trim() || (ytJob !== null && ytJob.status !== 'error')}
+        >
+          ➕ Add song
+        </button>
+        {ytJob && (
+          <div className={`phone-yt-status phone-yt-${ytJob.status}`}>
+            {ytJob.status === 'queued' && '⏳ Queued…'}
+            {ytJob.status === 'processing' &&
+              '⏳ Downloading & extracting… (can take a few minutes)'}
+            {ytJob.status === 'done' && `✅ Added ${ytJob.title ?? ''}`}
+            {ytJob.status === 'error' && `❌ ${ytJob.error ?? 'failed'}`}
+          </div>
+        )}
       </div>
     </div>
   );

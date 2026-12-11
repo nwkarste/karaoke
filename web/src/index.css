@@ -645,3 +645,34 @@ button.primary:hover:not(:disabled) {
   flex-direction: column;
   gap: 8px;
 }
+
+.phone-yt-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  font-size: 16px;
+  border: 1px solid #333a45;
+  border-radius: 8px;
+  background: #12161c;
+  color: inherit;
+}
+
+.phone-yt-status {
+  font-size: 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #1a212b;
+}
+
+.phone-yt-status.phone-yt-queued,
+.phone-yt-status.phone-yt-processing {
+  color: #e8c66a;
+}
+
+.phone-yt-status.phone-yt-done {
+  color: #6fe0b0;
+}
+
+.phone-yt-status.phone-yt-error {
+  color: #ff8a8a;
+}

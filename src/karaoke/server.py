@@ -33,6 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .session import SessionManager, parse_command
+from .yt_extract import YouTubeExtractor
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS "references" (
@@ -167,6 +168,12 @@ class TrackPayload(BaseModel):
     track_format: str = "wav"
 
 
+class ExtractJobPayload(BaseModel):
+    """Body for submitting a YouTube->reference extraction job."""
+
+    url: str = Field(..., min_length=1)
+
+
 # track_format -> Content-Type for the /track endpoint.
 _MEDIA = {
     "wav": "audio/wav",
@@ -276,6 +283,9 @@ def create_app(db_path: str | Path) -> FastAPI:
     # can send a command; the server applies it and broadcasts the new state
     # to everyone. The host reconciles state into real playback.
     sessions = SessionManager()
+
+    # YouTube -> reference extraction jobs (queued, processed one at a time).
+    extractor = YouTubeExtractor(db_file)
 
     @app.websocket("/ws/session/{code}")
     async def ws_session(ws: WebSocket, code: str):
@@ -405,6 +415,27 @@ def create_app(db_path: str | Path) -> FastAPI:
         )
         db.commit()
         return None
+
+    # --- YouTube -> reference extraction jobs (queued, one at a time) ---
+
+    @app.post("/api/extract-jobs", status_code=202)
+    def submit_extract_job(payload: ExtractJobPayload):
+        try:
+            job = extractor.submit(payload.url)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return job.to_dict()
+
+    @app.get("/api/extract-jobs")
+    def list_extract_jobs():
+        return [j.to_dict() for j in extractor.list_jobs()]
+
+    @app.get("/api/extract-jobs/{job_id}")
+    def get_extract_job(job_id: str):
+        job = extractor.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return job.to_dict()
 
     # Serve the built web app (web/dist) at / if it exists, so a single
     # process can host both the API and the UI. Registered last so the

@@ -196,6 +196,34 @@ sudo ufw allow 8443/tcp    # host
 Without `--https-port`, the server is a single listener (plain HTTP, or HTTPS
 if only `--ssl-certfile` is given) — open just that one port.
 
+## Adding a song from YouTube
+
+A phone can add a brand-new song straight from a YouTube URL — no computer
+needed. The **phone remote** has an **Add from YouTube** box: paste a YouTube
+URL and hit **Add song**. The server queues the request and processes jobs
+**one at a time**:
+
+1. validate the URL (it must be a real YouTube URL),
+2. check the duration — videos longer than **10 minutes** are rejected,
+3. download the audio with `yt-dlp` (converted to mp3),
+4. run the extraction pipeline (reference + instrumental backing track),
+5. store it in the database (idempotent by title+artist).
+
+The phone polls the job and shows its progress (queued → downloading/
+extracting → done). When it finishes, the song appears in the shared library.
+
+The server needs **`yt-dlp`** (and **`ffmpeg`**, for the mp3 conversion)
+installed. The URL is sanitized and passed to `yt-dlp` as a list of arguments
+(never through a shell), so a hostile URL can't inject commands.
+
+```sh
+# API (used by the phone; you can also call it directly)
+curl -X POST http://<server>:8000/api/extract-jobs \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://youtube.com/watch?v=..."}'   # -> 202 + a job id
+curl http://<server>:8000/api/extract-jobs/<id>     # -> poll the job status
+```
+
 ## Library use
 
 ```python
@@ -219,6 +247,8 @@ src/karaoke/
   notes.py        note segmentation
   extract.py      the pipeline
   server.py       FastAPI + SQLite reference server
+  session.py      Jackbox-style session state (WebSocket)
+  yt_extract.py   queued YouTube -> reference extraction
   cli.py          `karaoke extract` / `karaoke serve`
 tests/            numpy-only tests (no torch needed)
 web/              M1 live app (React + TS + Vite; see its README)
