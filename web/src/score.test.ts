@@ -1,7 +1,7 @@
 // Node-runnable tests for the final score: `npm test` in web/.
 import type { PitchPoint } from './live';
 import { hzToMidi, midiToName, type Reference } from './reference';
-import { computeScore, DEFAULT_SCORE } from './score';
+import { computeScore, DEFAULT_SCORE, scoreToStars } from './score';
 
 let failures = 0;
 function check(cond: boolean, msg: string): void {
@@ -17,6 +17,20 @@ const C4 = 261.63;
 const E4 = 329.63;
 const G4 = 392.0;
 const A4 = 440.0;
+
+// scoreToStars: noraebang-style 0-5 star rating.
+check(scoreToStars(100) === 5, 'stars: 100 -> 5');
+check(scoreToStars(90) === 5, 'stars: 90 -> 5');
+check(scoreToStars(89) === 4, 'stars: 89 -> 4');
+check(scoreToStars(80) === 4, 'stars: 80 -> 4');
+check(scoreToStars(70) === 3, 'stars: 70 -> 3');
+check(scoreToStars(65) === 3, 'stars: 65 -> 3');
+check(scoreToStars(64) === 2, 'stars: 64 -> 2');
+check(scoreToStars(45) === 2, 'stars: 45 -> 2');
+check(scoreToStars(44) === 1, 'stars: 44 -> 1');
+check(scoreToStars(25) === 1, 'stars: 25 -> 1');
+check(scoreToStars(24) === 0, 'stars: 24 -> 0');
+check(scoreToStars(0) === 0, 'stars: 0 -> 0');
 
 /** Build a minimal reference from a list of [start, end, f0] notes. */
 function makeRef(notes: Array<[number, number, number]>): Reference {

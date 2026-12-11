@@ -11,6 +11,18 @@
 import type { PitchPoint } from './live';
 import { noteAt, type Reference } from './reference';
 
+/**
+ * Map a 0-100 score to a 0-5 star rating (noraebang-style end screen).
+ */
+export function scoreToStars(score: number): number {
+  if (score >= 90) return 5;
+  if (score >= 80) return 4;
+  if (score >= 65) return 3;
+  if (score >= 45) return 2;
+  if (score >= 25) return 1;
+  return 0;
+}
+
 export interface ScoreBreakdown {
   /** 0-100: fraction of reference note time that has sung coverage. */
   coverage: number;

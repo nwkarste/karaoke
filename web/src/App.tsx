@@ -37,6 +37,7 @@ export default function App() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [latest, setLatest] = useState<PitchPoint | null>(null);
   const [score, setScore] = useState<ScoreBreakdown | null>(null);
+  const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDiag, setShowDiag] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
@@ -54,6 +55,7 @@ export default function App() {
   const effRefRef = useRef<Reference | null>(null);
   const offsetRef = useRef(0);
   const playingRef = useRef(false);
+  const mediaKindRef = useRef<'video' | 'playlist' | null>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
   const lastScoreAtRef = useRef(0);
@@ -94,6 +96,10 @@ export default function App() {
     playingRef.current = playing;
   }, [playing]);
 
+  useEffect(() => {
+    mediaKindRef.current = media?.kind ?? null;
+  }, [media]);
+
   // Create/load the YouTube player when media is set. The video is the
   // authoritative clock for M2; the mic clock (M1) is the fallback when no
   // video is loaded.
@@ -113,9 +119,12 @@ export default function App() {
         setPos(p.currentTime + offsetRef.current);
       };
       p.onStateChange = (s) => {
-        // A playlist auto-advances to the next song; only stop when this is
-        // the last video in the playlist.
-        if (s === 'ended' && !p.hasNextVideo()) setPlaying(false);
+        // A playlist auto-advances to the next song; only stop (and show the
+        // final score) when this is the last video in the playlist.
+        if (s === 'ended' && !p.hasNextVideo()) {
+          setPlaying(false);
+          setFinished(true);
+        }
       };
       p.onVideoChange = () => {
         // New song in the playlist: reset per-song state. The reference is
@@ -125,6 +134,7 @@ export default function App() {
         lastScoreAtRef.current = 0;
         setLatest(null);
         setScore(null);
+        setFinished(false);
         setPos(offsetRef.current);
       };
       playerRef.current = p;
@@ -157,6 +167,7 @@ export default function App() {
       pointsRef.current = [];
       scorePointsRef.current = [];
       setScore(null);
+      setFinished(false);
       setError(null);
     },
     [cancelCountdown],
@@ -234,13 +245,15 @@ export default function App() {
         const r = effRefRef.current;
         setScore(r ? computeScore(r, scorePointsRef.current) : null);
       }
-      // End of a song: the reference position is reached (only when a
-      // reference is loaded). A playlist advances to the next song on its own.
-      if (durRef.current > 0 && t >= durRef.current) {
+      // End of a single song: the reference position is reached. A playlist
+      // advances to the next song on its own, so it never ends here.
+      const isPlaylist = mediaKindRef.current === 'playlist';
+      if (!isPlaylist && durRef.current > 0 && t >= durRef.current) {
         const r = effRefRef.current;
         if (r) setScore(computeScore(r, scorePointsRef.current));
         setPos(durRef.current);
         setPlaying(false);
+        setFinished(true);
         return;
       }
       setPos(t);
@@ -278,6 +291,7 @@ export default function App() {
           clockRef.current = { captureTime: cap.time, song: from };
         }
         setLatest(null);
+        setFinished(false);
         setPlaying(true);
         startLoop();
       } catch (e) {
@@ -321,6 +335,7 @@ export default function App() {
     scorePointsRef.current = [];
     setLatest(null);
     setScore(null);
+    setFinished(false);
     seek(0);
   }, [seek]);
 
@@ -404,7 +419,7 @@ export default function App() {
         countdown={countdown}
       />
       <Readout refNote={refNote} latest={latest} now={pos} />
-      <Score score={score} />
+      <Score score={score} finished={finished} />
       {showDiag && <Diagnostics d={diag} />}
     </div>
   );

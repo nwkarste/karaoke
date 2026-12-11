@@ -172,7 +172,26 @@ button.primary:hover:not(:disabled) {
 
 .score {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.score-final {
+  padding: 14px;
+  background: #10202a;
+  border: 1px solid #23483f;
+  border-radius: 10px;
+}
+
+.score-final-header {
+  flex: 1 1 100%;
+  text-align: center;
+}
+
+.score-stars {
+  font-size: 34px;
+  letter-spacing: 6px;
+  color: #fbbf24;
 }
 
 .score .cell {
