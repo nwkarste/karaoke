@@ -1156,7 +1156,8 @@ export default function App() {
           onNotesChange={handleNotesChange}
           onGestureEnd={handleGestureEnd}
         />
-        <Score score={score} finished={finished} upNext={upNextTitle} />
+        {/* The final score floats over the notes; the live score stays in flow. */}
+        {finished && <Score score={score} finished={finished} upNext={upNextTitle} />}
       </div>
       {/* Timestamped lyrics — editable in edit mode, read-only otherwise */}
       {editing ? (
@@ -1247,6 +1248,7 @@ export default function App() {
         />
       )}
       <Readout refNote={refNote} latest={latest} now={pos} />
+      {!finished && <Score score={score} finished={finished} upNext={upNextTitle} />}
       {showDiag && <Diagnostics d={diag} />}
       <div className="yt-add">
         <input
