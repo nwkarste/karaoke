@@ -37,6 +37,13 @@ export interface ScoreParams {
   pointsPerCent: number;
   /** Relative weight of timing (coverage) in the overall score (0-1). */
   coverageWeight: number;
+  /**
+   * Score pitch by the minimum distance within an octave, so a note sung an
+   * octave off counts as in tune. On by default: robust to reference notes
+   * CREPE placed an octave off, and to singers who sing in a different
+   * octave.
+   */
+  octaveInsensitive: boolean;
 }
 
 export const DEFAULT_SCORE: ScoreParams = {
@@ -44,7 +51,14 @@ export const DEFAULT_SCORE: ScoreParams = {
   minNoteCoverage: 0.4,
   pointsPerCent: 0.5,
   coverageWeight: 0.5,
+  octaveInsensitive: true,
 };
+
+/** Octave-wrapped cent distance: min(|d|, 1200 - |d|). An octave off = 0. */
+function octaveCents(f0: number, f0t: number): number {
+  const d = Math.abs(1200 * Math.log2(f0 / f0t));
+  return Math.min(d, 1200 - d);
+}
 
 function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
@@ -96,7 +110,13 @@ export function computeScore(
   points: PitchPoint[],
   params: ScoreParams = DEFAULT_SCORE,
 ): ScoreBreakdown {
-  const { pointSpan, minNoteCoverage, pointsPerCent, coverageWeight } = params;
+  const {
+    pointSpan,
+    minNoteCoverage,
+    pointsPerCent,
+    coverageWeight,
+    octaveInsensitive,
+  } = params;
   const notes = ref.notes;
   const half = pointSpan / 2;
 
@@ -128,7 +148,9 @@ export function computeScore(
   for (const p of points) {
     const note = noteAt(ref, p.t);
     if (!note) continue;
-    centSum += Math.abs(1200 * Math.log2(p.f0 / note.f0));
+    centSum += octaveInsensitive
+      ? octaveCents(p.f0, note.f0)
+      : Math.abs(1200 * Math.log2(p.f0 / note.f0));
     pointsScored++;
   }
   const avgCents = pointsScored > 0 ? centSum / pointsScored : 0;

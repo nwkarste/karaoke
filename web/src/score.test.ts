@@ -155,6 +155,22 @@ function points(
   check(s.coverage < 60, `G trailing rest not counted as coverage (got ${s.coverage.toFixed(0)})`);
 }
 
+// H: a note sung an octave off is scored as in tune (octave-insensitive).
+{
+  const ref = makeRef([[0, 1, C4]]);
+  const C5 = C4 * 2; // an octave above C4
+  const s = computeScore(ref, points([[0, 1, C5]]));
+  check(s.avgCents < 10, `H octave-off avgCents ~0 (got ${s.avgCents.toFixed(1)}c)`);
+  check(s.accuracy > 95, `H octave-off note scored in tune (got ${s.accuracy.toFixed(0)})`);
+  // With the feature off, the same input is scored ~1200c off.
+  const strict = computeScore(ref, points([[0, 1, C5]]), {
+    ...DEFAULT_SCORE,
+    octaveInsensitive: false,
+  });
+  check(strict.avgCents > 1100, `H strict avgCents ~1200c (got ${strict.avgCents.toFixed(0)}c)`);
+  check(strict.accuracy < 20, `H strict accuracy low (got ${strict.accuracy.toFixed(0)})`);
+}
+
 if (failures > 0) {
   throw new Error(`${failures} score test(s) failed`);
 }
