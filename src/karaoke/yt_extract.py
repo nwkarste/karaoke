@@ -132,19 +132,22 @@ def _get_info(url: str) -> dict[str, Any]:
     return info
 
 
-def _generate_lyrics(mp3_path: str) -> list[dict[str, Any]] | None:
-    """Generate timestamped lyrics from the audio (faster-whisper fallback).
+def _generate_lyrics(
+    mp3_path: str, language: str | None = None
+) -> list[dict[str, Any]] | None:
+    """Generate timestamped lyrics from the audio (faster-whisper).
 
-    Used when a video has no YouTube closed captions. Returns ``None`` if
-    faster-whisper is not installed or the transcription fails — lyrics are
-    optional, so a failure here is not an error for the job.
+    ``language`` is the ISO 639-1 code from yt-dlp (e.g. ``"en"``,
+    ``"ko"``). Falls back to ``"en"`` when not provided. Returns ``None``
+    if faster-whisper is not installed or the transcription fails — lyrics
+    are optional, so a failure here is not an error for the job.
     """
-    log.info("transcribing %s with faster-whisper…", mp3_path)
+    log.info("transcribing %s with faster-whisper (lang=%s)…", mp3_path, language or "en")
     t0 = time.time()
     try:
         from .transcribe import transcribe
 
-        lines = transcribe(mp3_path) or None
+        lines = transcribe(mp3_path, language=language) or None
         log.info(
             "transcription done in %.1fs (%d lines)",
             time.time() - t0, len(lines) if lines else 0,
@@ -235,7 +238,10 @@ class YouTubeExtractor:
             #    hallucinations are filtered in transcribe(). Lyrics are
             #    optional — a failure is not an error for the job.
             log.info("job %s: [4/6] generating lyrics (faster-whisper)…", job.id)
-            lyrics = _generate_lyrics(mp3_path) if mp3_path else None
+            # Use the language from yt-dlp (e.g. "en", "ko"); default to
+            # English when not present.
+            lang = info.get("language") or "en"
+            lyrics = _generate_lyrics(mp3_path, language=lang) if mp3_path else None
             log.info(
                 "job %s: lyrics ready (%d lines)",
                 job.id, len(lyrics) if lyrics else 0,

@@ -56,7 +56,10 @@ def transcribe(
         model_size: Whisper model size (``tiny``/``base``/``small``/
             ``medium``/``large``). Defaults to ``$KARAOKE_WHISPER_MODEL`` or
             ``"medium"``.
-        language: Force a language (e.g. ``"en"``). ``None`` auto-detects.
+        language: Force a language (e.g. ``"en"``, ``"ko"``). ``None`` uses
+            ``$KARAOKE_WHISPER_LANGUAGE`` or defaults to ``"en"``. Auto-detect
+            is unreliable for music (it has produced all-Russian transcripts
+            for English songs), so a default is always applied.
 
     Returns a list of ``{"start": s, "end": s, "text": str}`` (seconds).
     Raises ``ImportError`` if faster-whisper is not installed, and any
@@ -66,6 +69,10 @@ def transcribe(
     from faster_whisper import WhisperModel
 
     size = model_size or os.environ.get("KARAOKE_WHISPER_MODEL", "medium")
+    # Default to English: Whisper's auto-detect is unreliable for music
+    # (it has produced all-Russian transcripts for English songs). Override
+    # with $KARAOKE_WHISPER_LANGUAGE for non-English songs.
+    lang = language or os.environ.get("KARAOKE_WHISPER_LANGUAGE", "en")
     model = WhisperModel(size, device="cpu", compute_type="int8")
     audio = path if isinstance(path, np.ndarray) else str(path)
     # Uses faster-whisper's default temperature (the fallback list
@@ -76,7 +83,7 @@ def transcribe(
     # the segment's reported bounds — Whisper often pads a segment's start to
     # 0.0 (the instrumental intro), making a short line appear over-long.
     segments, _info = model.transcribe(
-        audio, language=language, word_timestamps=True
+        audio, language=lang, word_timestamps=True
     )
     lyrics: list[dict[str, Any]] = []
     for seg in segments:
