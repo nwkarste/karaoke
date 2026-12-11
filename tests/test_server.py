@@ -157,6 +157,60 @@ def test_crud_roundtrip(tmp_path):
     assert client.get("/api/references").json() == []
 
 
+def test_slug_alias_crud(tmp_path):
+    """PUT/DELETE (and track endpoints) must work with the slug alias, not just
+    the integer id — GET resolves id-or-slug, and the mutating endpoints used
+    to silently no-op for a slug (UPDATE matched 0 rows, DELETE 404'd)."""
+    client = _client(tmp_path)
+    r = client.post(
+        "/api/references",
+        json={
+            "title": "Mr. Brightside",
+            "artist": "The Killers",
+            "reference": _sample_ref(),
+        },
+    )
+    assert r.status_code == 201, r.text
+    slug = r.json()["slug"]
+    assert slug == "the-killers-mr-brightside"
+
+    # Update by slug: the change must actually land.
+    r = client.put(
+        f"/api/references/{slug}",
+        json={
+            "title": "Mr. Brightside (Live)",
+            "artist": "The Killers",
+            "reference": _sample_ref(duration=12.5),
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == "Mr. Brightside (Live)"
+    assert r.json()["duration"] == 12.5
+    # It landed (not a silent no-op with a 200).
+    r = client.get(f"/api/references/{slug}")
+    assert r.json()["duration"] == 12.5
+
+    # Track endpoints by slug.
+    payload = b"slug-track-bytes"
+    b64 = base64.b64encode(payload).decode()
+    r = client.put(
+        f"/api/references/{slug}/track",
+        json={"track": b64, "track_format": "wav"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["has_track"] is True
+    assert client.get(f"/api/references/{slug}/track").content == payload
+
+    # Delete the track by slug.
+    assert client.delete(f"/api/references/{slug}/track").status_code == 204
+    assert client.get(f"/api/references/{slug}").json()["has_track"] is False
+
+    # Delete the song by slug: it must go away.
+    assert client.delete(f"/api/references/{slug}").status_code == 204
+    assert client.get(f"/api/references/{slug}").status_code == 404
+    assert client.get("/api/references").json() == []
+
+
 def test_slug_collision_via_api(tmp_path):
     client = _client(tmp_path)
     for _ in range(3):

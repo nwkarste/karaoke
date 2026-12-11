@@ -477,11 +477,13 @@ def create_app(db_path: str | Path) -> FastAPI:
     def update_reference(
         ref_id: str, payload: SongPayload, db: sqlite3.Connection = Depends(get_db)
     ):
-        fetch(db, ref_id)  # 404 if missing
+        row = fetch(db, ref_id)  # 404 if missing
         now = _now_iso()
         duration = _duration_of(payload.reference)
         # The lyrics are edited alongside the notes in the web app; persist them
         # when present. A payload without lyrics leaves the stored ones intact.
+        # WHERE id = row["id"]: ref_id may be the slug alias, which an
+        # INTEGER-column comparison would not match.
         if payload.lyrics is not None:
             db.execute(
                 'UPDATE "references" '
@@ -494,7 +496,7 @@ def create_app(db_path: str | Path) -> FastAPI:
                     now,
                     json.dumps(payload.reference),
                     json.dumps(payload.lyrics),
-                    ref_id,
+                    row["id"],
                 ),
             )
         else:
@@ -508,18 +510,19 @@ def create_app(db_path: str | Path) -> FastAPI:
                     duration,
                     now,
                     json.dumps(payload.reference),
-                    ref_id,
+                    row["id"],
                 ),
             )
         db.commit()
-        return _row_to_song(fetch(db, ref_id), with_reference=True)
+        return _row_to_song(_fetch_row(db, str(row["id"])), with_reference=True)
 
     @app.delete("/api/references/{ref_id}", status_code=204)
     def delete_reference(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
-        cur = db.execute('DELETE FROM "references" WHERE id = ?', (ref_id,))
-        db.commit()
-        if cur.rowcount == 0:
+        row = _resolve_row(db, ref_id)
+        if row is None:
             raise HTTPException(status_code=404, detail="reference not found")
+        db.execute('DELETE FROM "references" WHERE id = ?', (row["id"],))
+        db.commit()
         return None
 
     @app.get("/api/references/{ref_id}/track")
@@ -537,24 +540,24 @@ def create_app(db_path: str | Path) -> FastAPI:
     def update_track(
         ref_id: str, payload: TrackPayload, db: sqlite3.Connection = Depends(get_db)
     ):
-        fetch(db, ref_id)  # 404 if missing
+        row = fetch(db, ref_id)  # 404 if missing
         now = _now_iso()
         db.execute(
             'UPDATE "references" SET track = ?, track_format = ?, updated_at = ? '
             "WHERE id = ?",
-            (_decode_track(payload.track), payload.track_format, now, ref_id),
+            (_decode_track(payload.track), payload.track_format, now, row["id"]),
         )
         db.commit()
-        return _row_to_song(fetch(db, ref_id))
+        return _row_to_song(_fetch_row(db, str(row["id"])))
 
     @app.delete("/api/references/{ref_id}/track", status_code=204)
     def delete_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
-        fetch(db, ref_id)  # 404 if missing
+        row = fetch(db, ref_id)  # 404 if missing
         now = _now_iso()
         db.execute(
             'UPDATE "references" SET track = NULL, track_format = NULL, '
             "updated_at = ? WHERE id = ?",
-            (now, ref_id),
+            (now, row["id"]),
         )
         db.commit()
         return None
