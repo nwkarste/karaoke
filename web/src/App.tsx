@@ -16,7 +16,11 @@ import {
   type Reference,
 } from './reference';
 import { computeScore, type ScoreBreakdown } from './score';
-import { YouTubePlayer, videoIdFromUrl } from './video/youtube';
+import {
+  YouTubePlayer,
+  parseYouTubeUrl,
+  type MediaSpec,
+} from './video/youtube';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
 
@@ -37,7 +41,7 @@ export default function App() {
   const [showDiag, setShowDiag] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
   const [videoUrl, setVideoUrl] = useState('');
-  const [videoId, setVideoId] = useState<string | null>(null);
+  const [media, setMedia] = useState<MediaSpec | null>(null);
   const [offset, setOffset] = useState(0); // t_song = t_video + offset
 
   const pointsRef = useRef<PitchPoint[]>([]);
@@ -49,6 +53,7 @@ export default function App() {
   const durRef = useRef(0);
   const effRefRef = useRef<Reference | null>(null);
   const offsetRef = useRef(0);
+  const playingRef = useRef(false);
   const playerRef = useRef<YouTubePlayer | null>(null);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
   const lastScoreAtRef = useRef(0);
@@ -85,29 +90,46 @@ export default function App() {
     offsetRef.current = offset;
   }, [offset]);
 
-  // Create/load the YouTube player when a video is set. The video is the
+  useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
+
+  // Create/load the YouTube player when media is set. The video is the
   // authoritative clock for M2; the mic clock (M1) is the fallback when no
   // video is loaded.
   useEffect(() => {
     const host = playerHostRef.current;
-    if (!host || !videoId) {
+    if (!host || !media) {
       playerRef.current?.dispose();
       playerRef.current = null;
       return;
     }
     if (playerRef.current) {
-      playerRef.current.loadVideo(videoId);
+      if (media.kind === 'playlist') playerRef.current.loadPlaylist(media.id);
+      else playerRef.current.loadVideo(media.id);
     } else {
-      const p = new YouTubePlayer(host, videoId);
+      const p = new YouTubePlayer(host, media);
       p.onReady = () => {
         setPos(p.currentTime + offsetRef.current);
       };
       p.onStateChange = (s) => {
-        if (s === 'ended') setPlaying(false);
+        // A playlist auto-advances to the next song; only stop when this is
+        // the last video in the playlist.
+        if (s === 'ended' && !p.hasNextVideo()) setPlaying(false);
+      };
+      p.onVideoChange = () => {
+        // New song in the playlist: reset per-song state. The reference is
+        // loaded manually, so it is left as-is.
+        pointsRef.current = [];
+        scorePointsRef.current = [];
+        lastScoreAtRef.current = 0;
+        setLatest(null);
+        setScore(null);
+        setPos(offsetRef.current);
       };
       playerRef.current = p;
     }
-  }, [videoId]);
+  }, [media]);
 
   // Dispose the player on unmount.
   useEffect(
@@ -152,12 +174,12 @@ export default function App() {
   );
 
   const handleLoadVideo = useCallback(() => {
-    const id = videoIdFromUrl(videoUrl);
-    if (id) {
-      setVideoId(id);
+    const spec = parseYouTubeUrl(videoUrl);
+    if (spec) {
+      setMedia(spec);
       setError(null);
     } else {
-      setError('That does not look like a YouTube URL');
+      setError('That does not look like a YouTube URL or playlist');
     }
   }, [videoUrl]);
 
@@ -193,6 +215,7 @@ export default function App() {
   const startLoop = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
     const loop = () => {
+      if (!playingRef.current) return; // stopped (user or end of playlist)
       const cap = captureRef.current;
       if (!cap) return;
       const player = playerRef.current;
@@ -211,11 +234,13 @@ export default function App() {
         const r = effRefRef.current;
         setScore(r ? computeScore(r, scorePointsRef.current) : null);
       }
-      if (t >= durRef.current) {
+      // End of a song: the reference position is reached (only when a
+      // reference is loaded). A playlist advances to the next song on its own.
+      if (durRef.current > 0 && t >= durRef.current) {
         const r = effRefRef.current;
         if (r) setScore(computeScore(r, scorePointsRef.current));
         setPos(durRef.current);
-        setPlaying(false); // reached the end
+        setPlaying(false);
         return;
       }
       setPos(t);

@@ -12,12 +12,21 @@ export type PlayerState =
   | 'buffering'
   | 'cued';
 
+/** A single video or a playlist to load into the player. */
+export type MediaSpec =
+  | { kind: 'video'; id: string }
+  | { kind: 'playlist'; id: string };
+
 /** Minimal shape of the parts of YT.Player we use (no @types/youtube). */
 interface YTPlayer {
   playVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   loadVideoById(videoId: string): void;
+  loadPlaylist(list: { list: string } | string[]): void;
+  getVideoData(): { video_id: string } | null;
+  getPlaylistIndex(): number;
+  getPlaylist(): string[];
   getCurrentTime(): number;
   getDuration(): number;
   getPlayerState(): number;
@@ -48,7 +57,7 @@ function loadApi(): Promise<void> {
     // YouTube IFrame script we load below; they aren't in the DOM lib, so we
     // type them locally.
     const w = window as unknown as YTGlobal;
-    if (w.YT && w.YT.Player) {
+    if (w.YT?.Player) {
       resolve();
       return;
     }
@@ -59,7 +68,7 @@ function loadApi(): Promise<void> {
     };
     const tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
-    document.head.appendChild(tag);
+    document.head.append(tag);
   });
   return apiPromise;
 }
@@ -74,14 +83,18 @@ export class YouTubePlayer {
   duration = 0;
   state: PlayerState = 'unstarted';
   ready = false;
+  /** The video currently loaded (null until the player reports one). */
+  currentVideoId: string | null = null;
 
   onReady: (() => void) | null = null;
   onStateChange: ((s: PlayerState) => void) | null = null;
+  /** Fires when the loaded video changes (e.g. the next playlist song). */
+  onVideoChange: ((videoId: string) => void) | null = null;
 
   private player: YTPlayer | null = null;
   private readonly el: HTMLElement;
 
-  constructor(el: HTMLElement, videoId: string) {
+  constructor(el: HTMLElement, media: MediaSpec) {
     this.el = el;
     void loadApi().then(() => {
       // SAFETY: `window.YT.Player` is guaranteed present here — `loadApi()`
@@ -89,11 +102,15 @@ export class YouTubePlayer {
       const w = window as unknown as YTGlobal;
       if (!w.YT || !w.YT.Player) return;
       this.player = new w.YT.Player(this.el, {
-        videoId,
+        ...(media.kind === 'playlist'
+          ? { playlist: media.id }
+          : { videoId: media.id }),
         events: {
           onReady: () => {
             this.ready = true;
             this.duration = this.player?.getDuration() ?? 0;
+            const vid = this.player?.getVideoData()?.video_id ?? null;
+            if (vid) this.currentVideoId = vid;
             this.onReady?.();
           },
           onStateChange: (e: { data: number }) => {
@@ -108,12 +125,17 @@ export class YouTubePlayer {
     });
   }
 
-  /** Refresh the clock from the player; call from the render loop. */
+  /** Refresh the clock and detect video changes; call from the render loop. */
   tick(): void {
     if (!this.player) return;
     this.currentTime = this.player.getCurrentTime();
     const d = this.player.getDuration();
     if (d > 0) this.duration = d;
+    const vid = this.player.getVideoData()?.video_id ?? null;
+    if (vid && vid !== this.currentVideoId) {
+      this.currentVideoId = vid;
+      this.onVideoChange?.(vid);
+    }
   }
 
   play(): void {
@@ -128,10 +150,21 @@ export class YouTubePlayer {
   loadVideo(videoId: string): void {
     this.player?.loadVideoById(videoId);
   }
+  loadPlaylist(playlistId: string): void {
+    this.player?.loadPlaylist({ list: playlistId });
+  }
+  /** True if there is a later video in the current playlist. */
+  hasNextVideo(): boolean {
+    if (!this.player) return false;
+    const idx = this.player.getPlaylistIndex();
+    const list = this.player.getPlaylist();
+    return idx >= 0 && idx < list.length - 1;
+  }
   dispose(): void {
     this.player?.destroy();
     this.player = null;
     this.ready = false;
+    this.currentVideoId = null;
   }
 }
 
@@ -162,6 +195,38 @@ export function videoIdFromUrl(input: string): string | null {
       }
       const v = u.searchParams.get('v');
       if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Parse a YouTube URL (or bare ID) into a media spec: a single video or a
+ * playlist. A `list=` param (e.g. /playlist?list=PL… or watch?v=…&list=PL…)
+ * makes it a playlist. Returns null if it doesn't look like a YouTube video
+ * or playlist.
+ */
+export function parseYouTubeUrl(input: string): MediaSpec | null {
+  const s = input.trim();
+  if (!s) return null;
+  // Bare 11-char video ID.
+  if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return { kind: 'video', id: s };
+  try {
+    const u = new URL(s);
+    const host = u.hostname.replace(/^www\./, '');
+    const list = u.searchParams.get('list');
+    if (host === 'youtube.com') {
+      // A playlist param means the user wants the playlist (from the start).
+      if (list && /^[a-zA-Z0-9_-]+$/.test(list)) {
+        return { kind: 'playlist', id: list };
+      }
+      const vid = videoIdFromUrl(s);
+      if (vid) return { kind: 'video', id: vid };
+    } else if (host === 'youtu.be') {
+      const vid = videoIdFromUrl(s);
+      if (vid) return { kind: 'video', id: vid };
     }
   } catch {
     return null;
