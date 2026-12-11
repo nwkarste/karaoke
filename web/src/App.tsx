@@ -216,22 +216,18 @@ export default function App() {
     [ref, transpose],
   );
 
-  // While editing, the note bar is a local copy (editableNotes) and the
-  // reference shown/scored is rebuilt from it (frames regenerated).
+  // While editing: the loaded reference's ORIGINAL frame track stays
+  // untouched (no frame rebuild per drag frame); only the notes are swapped
+  // for the local canonical edit copy. The frames are rebuilt once, at save
+  // time (see saveReference), so a saved file is self-consistent.
   const editRef = useMemo(
-    () =>
-      editableNotes && effRef
-        ? buildReference(
-            effRef.source,
-            effRef.sampleRate,
-            effRef.duration,
-            effRef.frames.hop,
-            editableNotes,
-          )
-        : null,
-    [editableNotes, effRef],
+    () => (editableNotes && ref ? { ...ref, notes: editableNotes } : null),
+    [editableNotes, ref],
   );
-  const activeRef = editing && editRef ? editRef : effRef;
+  // The reference shown/scored in edit mode: the edited notes, with the
+  // octave slider applied for display. Save always operates on the canonical
+  // (untransposed) notes — the display transform never leaks into the file.
+  const activeRef = editing && editRef ? transposeRef(editRef, transpose) : effRef;
 
   const refNote = activeRef ? noteAt(activeRef, pos) : null;
 
@@ -815,7 +811,9 @@ export default function App() {
   }, [editing, undo, redo, deleteNote, copyNotes, pasteNotes]);
 
   const saveReference = useCallback(() => {
-    if (!editableNotes || !effRef) return;
+    // Canonical (untransposed) reference + notes: the octave slider is a
+    // singing/viewing preference and must not bake into the saved file.
+    if (!editableNotes || !ref) return;
     // Reset the unsaved-changes baseline to the current (saved) state so the
     // indicator clears after a successful save. Called from every save path.
     const resetBaseline = () => {
@@ -827,10 +825,10 @@ export default function App() {
       });
     };
     const out = buildReference(
-      effRef.source,
-      effRef.sampleRate,
-      effRef.duration,
-      effRef.frames.hop,
+      ref.source,
+      ref.sampleRate,
+      ref.duration,
+      ref.frames.hop,
       editableNotes,
     );
     // If the reference came from the server, save it back there (with the
@@ -857,7 +855,7 @@ export default function App() {
       return;
     }
     const text = JSON.stringify(out, null, 2);
-    const baseName = editTitle.trim() || effRef.source.replace(/\.\w+$/, '');
+    const baseName = editTitle.trim() || ref.source.replace(/\.\w+$/, '');
     const suggestedName = `${baseName}.ref.json`;
 
     // Prefer the File System Access API (a native "Save As" dialog). It's
@@ -911,7 +909,7 @@ export default function App() {
     URL.revokeObjectURL(url);
     setRef(out);
     resetBaseline();
-  }, [editableNotes, effRef, serverSong, serverUrl, editTitle, editArtist, editableLyrics]);
+  }, [editableNotes, ref, serverSong, serverUrl, editTitle, editArtist, editableLyrics]);
 
   // Open the mic once; reuse it across play/pause so restart is instant.
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
