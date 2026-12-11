@@ -55,6 +55,7 @@ interface Clock {
 export default function App() {
   const [ref, setRef] = useState<Reference | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [trackLoading, setTrackLoading] = useState(false);
   const [pos, setPos] = useState(0); // current song position (seconds)
   const [countdown, setCountdown] = useState<number | null>(null);
   const [latest, setLatest] = useState<PitchPoint | null>(null);
@@ -103,6 +104,9 @@ export default function App() {
   const effRefRef = useRef<Reference | null>(null);
   const offsetRef = useRef(0);
   const playingRef = useRef(false);
+  // Bumped on every play/stop so a Play that's waiting for a track to load can
+  // tell it was cancelled (Stop was pressed) and bail.
+  const playTokenRef = useRef(0);
   const posRef = useRef(0);
   const trackRef = useRef<AudioTrack | null>(null);
   const lastScoreAtRef = useRef(0);
@@ -618,10 +622,17 @@ export default function App() {
     async (from: number) => {
       if (!refRef.current) return;
       cancelCountdown();
+      const token = ++playTokenRef.current;
       try {
         const cap = await ensureCapture();
         const track = trackRef.current;
-        if (track?.ready) {
+        if (track) {
+          // Wait for the backing track to finish downloading so the first
+          // Play actually plays audio (not a silent mic-clock fallback).
+          setTrackLoading(true);
+          await track.whenReady();
+          setTrackLoading(false);
+          if (playTokenRef.current !== token) return; // stopped while loading
           track.seek(from - offsetRef.current);
           track.play();
         } else {
@@ -636,16 +647,21 @@ export default function App() {
         playingRef.current = true;
         startLoop();
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (playTokenRef.current === token) {
+          setTrackLoading(false);
+          setError(e instanceof Error ? e.message : String(e));
+        }
       }
     },
     [ensureCapture, startLoop, cancelCountdown],
   );
 
   const stop = useCallback(() => {
+    playTokenRef.current++; // cancel a Play that's waiting for a track to load
     cancelCountdown();
     cancelAnimationFrame(rafRef.current);
     trackRef.current?.pause();
+    setTrackLoading(false);
     setPlaying(false);
     playingRef.current = false;
     // Leave the diagnostic as-is: with the RAF loop stopped it freezes on the
@@ -849,6 +865,7 @@ export default function App() {
       <Controls
         ref={activeRef}
         playing={playing}
+        trackLoading={trackLoading}
         countdown={countdown}
         pos={pos}
         onPlay={doPlay}

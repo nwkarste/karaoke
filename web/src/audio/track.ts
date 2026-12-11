@@ -21,6 +21,10 @@ export class AudioTrack {
 
   private el: HTMLAudioElement;
   private blobUrl: string | null = null;
+  private readyResolvers: Array<{
+    resolve: () => void;
+    reject: (e: Error) => void;
+  }> = [];
 
   constructor() {
     this.el = new Audio();
@@ -28,10 +32,12 @@ export class AudioTrack {
       this.ready = true;
       this.loading = false;
       if (this.el.duration > 0) this.duration = this.el.duration;
+      this.settleReady();
     });
     this.el.addEventListener('ended', () => this.onEnded?.());
     this.el.addEventListener('error', () => {
       this.loading = false;
+      this.settleReady(new Error('could not play the backing track'));
       this.onError?.('could not play the backing track');
     });
     this.el.addEventListener('play', () => {
@@ -39,6 +45,29 @@ export class AudioTrack {
     });
     this.el.addEventListener('pause', () => {
       this.playing = false;
+    });
+  }
+
+  /** Resolve/reject any pending whenReady() waiters (on a new load, drop them). */
+  private settleReady(err?: Error): void {
+    const w = this.readyResolvers;
+    this.readyResolvers = [];
+    for (const r of w) {
+      if (err) r.reject(err);
+      else r.resolve();
+    }
+  }
+
+  /**
+   * Resolves once the source is ready to play; rejects if the load fails. Used
+   * so Play can wait for a track that is still being downloaded instead of
+   * silently falling back to the mic clock (which plays no backing track).
+   */
+  whenReady(): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    if (!this.loading) return Promise.reject(new Error('no backing track'));
+    return new Promise<void>((resolve, reject) => {
+      this.readyResolvers.push({ resolve, reject });
     });
   }
 
@@ -53,6 +82,7 @@ export class AudioTrack {
     this.currentTime = 0;
     this.duration = 0;
     this.loading = true;
+    this.settleReady(new Error('replaced'));
     this.revokeBlob();
     this.el.removeAttribute('src');
     fetch(src)
@@ -88,6 +118,7 @@ export class AudioTrack {
     this.el.removeAttribute('src');
     this.el.load();
     this.revokeBlob();
+    this.settleReady(new Error('cleared'));
     this.ready = false;
     this.loading = false;
     this.playing = false;

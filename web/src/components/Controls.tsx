@@ -6,6 +6,7 @@ import type { Reference } from '../reference';
 interface Props {
   ref: Reference | null;
   playing: boolean;
+  trackLoading: boolean;
   countdown: number | null;
   pos: number;
   onPlay: () => void;
@@ -59,6 +60,7 @@ function transposeLabel(semis: number): string {
 export function Controls({
   ref,
   playing,
+  trackLoading,
   countdown,
   pos,
   onPlay,
@@ -310,9 +312,13 @@ export function Controls({
         <button
           className="primary"
           onClick={playing || counting ? onStop : onPlay}
-          disabled={!ref}
+          disabled={!ref || trackLoading}
         >
-          {playing || counting ? '⏹ Stop' : '▶ Play'}
+          {trackLoading
+            ? '⏳ Loading…'
+            : playing || counting
+              ? '⏹ Stop'
+              : '▶ Play'}
         </button>
         <button
           onClick={onCountdownPlay}
