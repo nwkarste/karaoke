@@ -79,6 +79,18 @@ function feed(live: LivePitch, freq: number, amp: number, n: number) {
   check(spikes === 0, `onset spike rejected (got ${spikes} points >900Hz)`);
 }
 
+// D2: a 2-frame onset spike is also rejected (needs 3 frames to confirm).
+{
+  const live = new LivePitch(fs);
+  const res = [
+    ...feed(live, 440, 0.5, 8),
+    ...feed(live, 1000, 0.5, 2),
+    ...feed(live, 440, 0.5, 8),
+  ];
+  const spikes = res.filter((r) => r.f0 > 900).length;
+  check(spikes === 0, `2-frame spike rejected (got ${spikes} points >900Hz)`);
+}
+
 // E: a sustained high note (a real change) is accepted after confirmation.
 {
   const live = new LivePitch(fs);

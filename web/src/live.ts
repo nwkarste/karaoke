@@ -30,12 +30,15 @@ export interface StabilityParams {
   confirmCents: number;
   /** Consecutive confirming frames required to accept a large jump. */
   confirmFrames: number;
+  /** Median window (in accepted pitches) used to smooth the emitted pitch. */
+  medianWindow: number;
 }
 
 export const DEFAULT_STABILITY: StabilityParams = {
   smallJumpCents: 200,
   confirmCents: 150,
-  confirmFrames: 2,
+  confirmFrames: 3,
+  medianWindow: 3,
 };
 
 /** Absolute pitch distance between two frequencies, in cents. */
@@ -43,25 +46,32 @@ function centsBetween(a: number, b: number): number {
   return 1200 * Math.log2(a / b);
 }
 
+/** Median of a small array of numbers. */
+function median(a: number[]): number {
+  const s = [...a].sort((x, y) => x - y);
+  const m = s.length >> 1;
+  return s.length % 2 === 1 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
 /**
  * Runs the NSDF detector on a rolling buffer of mic samples, then applies an
- * adaptive energy gate and pitch-change stability. Feed it the fixed-size
- * chunks from MicCapture; it returns a pitch estimate when it has a full
- * analysis window, the frame is voiced, it clears the gate, and the pitch is
- * a stable (non-transient) change.
+ * adaptive energy gate, pitch-change stability, and median smoothing. Feed it
+ * the fixed-size chunks from MicCapture; it returns a pitch estimate when it
+ * has a full analysis window, the frame is voiced, it clears the gate, and the
+ * pitch is a stable (non-transient) change.
  *
  * Energy gate: tracks a slow-decaying peak of the input RMS (a proxy for
  * "how loud the singing is"), floored at `minRms`. A frame is accepted only
  * if its RMS is at or above `max(minRms, rel * peak)`. This suppresses the
- * spurious pitches the detector produces from ambient noise when nobody is
- * singing.
+ * spurious pitches the detector produces from ambient noise.
  *
  * Stability: a pitch that jumps more than `smallJumpCents` from the current
- * pitch is treated as a candidate and only accepted once it has persisted for
- * `confirmFrames` consecutive frames (within `confirmCents`). This rejects the
- * 1-frame onset transient that makes the top of a high note spike to the top
- * of the chart, while still accepting a real (sustained) note change after a
- * couple of frames.
+ * pitch is a candidate, accepted only after it persists for `confirmFrames`
+ * consecutive frames (within `confirmCents`). This rejects the onset transient
+ * that makes the top of a high note spike to the top of the chart.
+ *
+ * Smoothing: the emitted pitch is the median of the last `medianWindow`
+ * accepted pitches, removing any residual 1-frame spike and general jitter.
  */
 export class LivePitch {
   private readonly buf: Float32Array;
@@ -73,6 +83,7 @@ export class LivePitch {
   private accepted: number | null = null;
   private candidate: number | null = null;
   private candidateCount = 0;
+  private emitHistory: number[] = [];
 
   /** Most recent detector result (voiced or not) — for diagnostics. */
   last: PitchResult | null = null;
@@ -124,7 +135,7 @@ export class LivePitch {
       return null;
     }
 
-    // Pitch-change stability (see class doc).
+    // Pitch-change stability + smoothing (see class doc).
     const f0 = r.f0;
     const tCenter = t - this.frameSize / 2 / this.params.sampleRate;
 
@@ -132,10 +143,11 @@ export class LivePitch {
       if (Math.abs(centsBetween(f0, this.candidate)) <= this.stab.confirmCents) {
         this.candidateCount++;
         if (this.candidateCount >= this.stab.confirmFrames) {
-          this.accepted = this.candidate;
+          const a = this.candidate;
+          this.accepted = a;
           this.candidate = null;
           this.candidateCount = 0;
-          return { t: tCenter, f0: this.accepted };
+          return { t: tCenter, f0: this.emit(a) };
         }
         return null; // still confirming
       }
@@ -148,7 +160,7 @@ export class LivePitch {
     if (ref !== null && Math.abs(centsBetween(f0, ref)) <= this.stab.smallJumpCents) {
       // Continuation or small change: accept immediately.
       this.accepted = f0;
-      return { t: tCenter, f0 };
+      return { t: tCenter, f0: this.emit(f0) };
     }
 
     // Large jump (or no reference yet): start a candidate, confirm next frames.
@@ -157,8 +169,16 @@ export class LivePitch {
     return null;
   }
 
+  /** Record an accepted pitch and return the median-smoothed value. */
+  private emit(f0: number): number {
+    this.emitHistory.push(f0);
+    while (this.emitHistory.length > this.stab.medianWindow) this.emitHistory.shift();
+    return median(this.emitHistory);
+  }
+
   private voidCandidate(): void {
     this.candidate = null;
     this.candidateCount = 0;
+    this.emitHistory = [];
   }
 }
