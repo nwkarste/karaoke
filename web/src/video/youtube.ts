@@ -17,6 +17,13 @@ export type MediaSpec =
   | { kind: 'video'; id: string }
   | { kind: 'playlist'; id: string };
 
+/** The title/author metadata for a loaded video. */
+export interface VideoMeta {
+  title: string;
+  author: string;
+  videoId: string;
+}
+
 /** Minimal shape of the parts of YT.Player we use (no @types/youtube). */
 interface YTPlayer {
   playVideo(): void;
@@ -24,7 +31,7 @@ interface YTPlayer {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   loadVideoById(videoId: string): void;
   loadPlaylist(list: { list: string } | string[]): void;
-  getVideoData(): { video_id: string } | null;
+  getVideoData(): { video_id: string; title?: string; author?: string } | null;
   getPlaylistIndex(): number;
   getPlaylist(): string[];
   getCurrentTime(): number;
@@ -90,9 +97,12 @@ export class YouTubePlayer {
   onStateChange: ((s: PlayerState) => void) | null = null;
   /** Fires when the loaded video changes (e.g. the next playlist song). */
   onVideoChange: ((videoId: string) => void) | null = null;
+  /** Fires when a loaded video's title/author metadata is available. */
+  onVideoMeta: ((meta: VideoMeta) => void) | null = null;
 
   private player: YTPlayer | null = null;
   private readonly el: HTMLElement;
+  private lastMetaKey: string | null = null;
 
   constructor(el: HTMLElement, media: MediaSpec) {
     this.el = el;
@@ -111,12 +121,14 @@ export class YouTubePlayer {
             this.duration = this.player?.getDuration() ?? 0;
             const vid = this.player?.getVideoData()?.video_id ?? null;
             if (vid) this.currentVideoId = vid;
+            this.tryEmitMeta();
             this.onReady?.();
           },
           onStateChange: (e: { data: number }) => {
             const s = YT_STATE[e.data] ?? 'unstarted';
             if (s !== this.state) {
               this.state = s;
+              this.tryEmitMeta();
               this.onStateChange?.(s);
             }
           },
@@ -136,6 +148,7 @@ export class YouTubePlayer {
       this.currentVideoId = vid;
       this.onVideoChange?.(vid);
     }
+    this.tryEmitMeta();
   }
 
   play(): void {
@@ -160,11 +173,33 @@ export class YouTubePlayer {
     const list = this.player.getPlaylist();
     return idx >= 0 && idx < list.length - 1;
   }
+
+  /** The title/author of the loaded video, if available. */
+  getVideoMeta(): VideoMeta | null {
+    const data = this.player?.getVideoData();
+    if (!data?.video_id) return null;
+    return {
+      title: data.title ?? '',
+      author: data.author ?? '',
+      videoId: data.video_id,
+    };
+  }
+
+  /** Fire `onVideoMeta` when a video's metadata first becomes available. */
+  private tryEmitMeta(): void {
+    const meta = this.getVideoMeta();
+    if (!meta || !meta.title) return; // metadata not ready yet
+    if (meta.videoId === this.lastMetaKey) return;
+    this.lastMetaKey = meta.videoId;
+    this.onVideoMeta?.(meta);
+  }
+
   dispose(): void {
     this.player?.destroy();
     this.player = null;
     this.ready = false;
     this.currentVideoId = null;
+    this.lastMetaKey = null;
   }
 }
 

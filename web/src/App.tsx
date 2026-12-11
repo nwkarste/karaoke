@@ -29,10 +29,12 @@ import {
   saveSong,
   type Song,
 } from './api';
+import { matchSong, parseVideoMeta } from './match';
 import {
   YouTubePlayer,
   parseYouTubeUrl,
   type MediaSpec,
+  type VideoMeta,
 } from './video/youtube';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
@@ -193,6 +195,9 @@ export default function App() {
         setFinished(false);
         setPos(offsetRef.current);
       };
+      // Fuzzy-match the loaded video against the song list and auto-load a
+      // matching reference.
+      p.onVideoMeta = (meta) => handleVideoMetaRef.current(meta);
       playerRef.current = p;
     }
   }, [media]);
@@ -286,6 +291,34 @@ export default function App() {
     },
     [serverUrl, loadRef],
   );
+
+  // When a video loads, fuzzy-match its title/artist against the song list
+  // and auto-load a matching reference (only if one isn't already loaded).
+  const handleVideoMeta = useCallback(
+    (meta: VideoMeta) => {
+      if (!serverUrl || ref) return;
+      const candidate = parseVideoMeta(meta.title, meta.author);
+      const finish = (list: Song[]) => {
+        const match = matchSong(candidate, list);
+        if (match) loadSong(match.song.id);
+      };
+      if (songs.length > 0) {
+        finish(songs);
+      } else {
+        listSongs(serverUrl)
+          .then((list) => {
+            setSongs(list);
+            finish(list);
+          })
+          .catch(() => {});
+      }
+    },
+    [serverUrl, ref, songs, loadSong],
+  );
+  const handleVideoMetaRef = useRef(handleVideoMeta);
+  useEffect(() => {
+    handleVideoMetaRef.current = handleVideoMeta;
+  }, [handleVideoMeta]);
 
   // Push the currently-loaded (local) reference to the server as a new song.
   const handleCreateSong = useCallback(
