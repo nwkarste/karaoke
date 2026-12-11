@@ -15,10 +15,16 @@ import {
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
 
+/** Maps the mic's AudioContext clock onto song position. */
+interface Clock {
+  captureTime: number; // capture.time at the reference instant
+  song: number; // song position at the reference instant
+}
+
 export default function App() {
   const [ref, setRef] = useState<Reference | null>(null);
-  const [running, setRunning] = useState(false);
-  const [now, setNow] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [pos, setPos] = useState(0); // current song position (seconds)
   const [latest, setLatest] = useState<PitchPoint | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,12 +32,18 @@ export default function App() {
   const captureRef = useRef<MicCapture | null>(null);
   const liveRef = useRef<LivePitch | null>(null);
   const rafRef = useRef(0);
+  const clockRef = useRef<Clock>({ captureTime: 0, song: 0 });
+  const durRef = useRef(0);
 
-  const refNote = ref ? noteAt(ref, now) : null;
+  const refNote = ref ? noteAt(ref, pos) : null;
+
+  useEffect(() => {
+    durRef.current = ref?.duration ?? 0;
+  }, [ref]);
 
   const loadRef = useCallback((r: Reference) => {
     setRef(r);
-    setNow(0);
+    setPos(0);
     setLatest(null);
     pointsRef.current = [];
     setError(null);
@@ -48,70 +60,117 @@ export default function App() {
     [loadRef],
   );
 
-  const start = useCallback(async () => {
-    if (!ref) return;
-    try {
-      const capture = new MicCapture((chunk) => {
-        const pt = liveRef.current?.processChunk(chunk.t, chunk.samples);
-        if (pt) {
-          pointsRef.current.push(pt);
-          setLatest(pt);
-        }
-      });
-      await capture.start();
-      liveRef.current = new LivePitch(capture.sampleRate);
-      captureRef.current = capture;
-      pointsRef.current = [];
-      setNow(0);
-      setLatest(null);
-      setRunning(true);
+  // Open the mic once; reuse it across play/pause so restart is instant.
+  const ensureCapture = useCallback(async (): Promise<MicCapture> => {
+    if (captureRef.current) return captureRef.current;
+    const capture = new MicCapture((chunk) => {
+      const cap = captureRef.current;
+      const pt = liveRef.current?.processChunk(chunk.t, chunk.samples);
+      if (!cap || !pt) return;
+      // Convert the point's mic-clock time to song position.
+      const clock = clockRef.current;
+      const songT = clock.song + (pt.t - clock.captureTime);
+      const sp: PitchPoint = { t: songT, f0: pt.f0 };
+      pointsRef.current.push(sp);
+      setLatest(sp);
+    });
+    await capture.start();
+    liveRef.current = new LivePitch(capture.sampleRate);
+    captureRef.current = capture;
+    return capture;
+  }, []);
 
-      const loop = () => {
-        const cap = captureRef.current;
-        if (!cap) return;
-        const t = cap.time;
-        setNow(t);
-        const pts = pointsRef.current;
-        while (pts.length && pts[0].t < t - PRUNE_PAST) pts.shift();
-        rafRef.current = requestAnimationFrame(loop);
-      };
+  const startLoop = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    const loop = () => {
+      const cap = captureRef.current;
+      if (!cap) return;
+      const clock = clockRef.current;
+      const t = clock.song + (cap.time - clock.captureTime);
+      if (t >= durRef.current) {
+        setPos(durRef.current);
+        setPlaying(false); // reached the end
+        return;
+      }
+      setPos(t);
+      const pts = pointsRef.current;
+      while (pts.length && pts[0].t < t - PRUNE_PAST) pts.shift();
       rafRef.current = requestAnimationFrame(loop);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [ref]);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+  }, []);
+
+  const play = useCallback(
+    async (from: number) => {
+      if (!ref) return;
+      try {
+        const cap = await ensureCapture();
+        clockRef.current = { captureTime: cap.time, song: from };
+        setLatest(null);
+        setPlaying(true);
+        startLoop();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [ref, ensureCapture, startLoop],
+  );
 
   const stop = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
-    captureRef.current?.stop();
-    captureRef.current = null;
-    liveRef.current = null;
-    setRunning(false);
-    setLatest(null);
+    setPlaying(false);
   }, []);
 
-  // Stop cleanly if the component unmounts mid-session.
-  useEffect(() => stop, [stop]);
+  const restart = useCallback(() => {
+    setPos(0);
+    void play(0);
+  }, [play]);
+
+  // Seek: jump to song position t; if playing, rebase the clock so the
+  // playhead follows the slider.
+  const seek = useCallback(
+    (t: number) => {
+      const cap = captureRef.current;
+      if (cap) clockRef.current = { captureTime: cap.time, song: t };
+      setPos(t);
+    },
+    [],
+  );
+
+  // Close the mic and clean up on unmount.
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(rafRef.current);
+      captureRef.current?.stop();
+      captureRef.current = null;
+      liveRef.current = null;
+    },
+    [],
+  );
 
   return (
     <div className="app">
       <header>
         <h1>Karaoke — live pitch</h1>
         <p className="sub">
-          Sing along: the teal line is the reference melody, orange is your voice.
+          Sing along: the teal line is the reference melody, orange is your
+          voice.
         </p>
       </header>
       <Controls
         ref={ref}
-        running={running}
-        onStart={start}
+        playing={playing}
+        pos={pos}
+        onPlay={() => void play(pos)}
         onStop={stop}
+        onRestart={restart}
+        onSeek={seek}
         onLoadFile={handleLoadFile}
         onLoadDemo={() => loadRef(demoReference())}
         error={error}
       />
-      <PitchStrip ref={ref} points={pointsRef.current} now={now} running={running} />
-      <Readout refNote={refNote} latest={latest} now={now} />
+      <PitchStrip ref={ref} points={pointsRef.current} now={pos} running={playing} />
+      <Readout refNote={refNote} latest={latest} now={pos} />
     </div>
   );
 }

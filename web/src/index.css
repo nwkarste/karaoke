@@ -35,6 +35,12 @@ header .sub {
 
 .controls {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.controls .row {
+  display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
@@ -52,6 +58,21 @@ header .sub {
 .controls .error {
   color: #f87171;
   font-size: 13px;
+}
+
+.controls .seek {
+  flex: 1;
+  min-width: 140px;
+  accent-color: #14b8a6;
+  height: 20px;
+}
+
+.controls .time {
+  font-variant-numeric: tabular-nums;
+  color: #8b95a5;
+  font-size: 13px;
+  min-width: 96px;
+  text-align: right;
 }
 
 button {
