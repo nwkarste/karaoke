@@ -515,6 +515,10 @@ export default function App() {
         setLatest(null);
         setFinished(false);
         setPlaying(true);
+        // Set the ref synchronously (not just via the post-paint effect): the
+        // RAF loop's first frame runs before paint, so it must already see
+        // playingRef as true or it bails and never reschedules.
+        playingRef.current = true;
         startLoop();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -528,6 +532,7 @@ export default function App() {
     cancelAnimationFrame(rafRef.current);
     playerRef.current?.pause();
     setPlaying(false);
+    playingRef.current = false;
     // Leave the diagnostic as-is: with the RAF loop stopped it freezes on the
     // last captured values, which is what we want to read while paused.
   }, [cancelCountdown]);
