@@ -87,8 +87,8 @@ export function Controls({
           Octave
           <input
             type="range"
-            min={-12}
-            max={12}
+            min={-24}
+            max={24}
             step={12}
             value={transpose}
             onChange={(e) => onTranspose(parseInt(e.target.value, 10))}
