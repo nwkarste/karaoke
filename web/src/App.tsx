@@ -356,6 +356,12 @@ export default function App() {
   const loadRef = useCallback(
     (r: Reference) => {
       cancelCountdown();
+      // Stop the running loop so it can't keep advancing pos from the previous
+      // song's track/mic clock while the new song's track loads — that stale
+      // pos could trip the performanceEnd check and flash the final score.
+      cancelAnimationFrame(rafRef.current);
+      playingRef.current = false;
+      setPlaying(false);
       setRef(r);
       setPos(0);
       setLatest(null);
