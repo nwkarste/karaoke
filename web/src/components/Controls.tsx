@@ -18,6 +18,11 @@ interface Props {
   transpose: number;
   onTranspose: (v: number) => void;
   error: string | null;
+  videoUrl: string;
+  onVideoUrl: (s: string) => void;
+  onLoadVideo: () => void;
+  offset: number;
+  onOffset: (n: number) => void;
 }
 
 function fmt(t: number): string {
@@ -49,6 +54,11 @@ export function Controls({
   transpose,
   onTranspose,
   error,
+  videoUrl,
+  onVideoUrl,
+  onLoadVideo,
+  offset,
+  onOffset,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const duration = ref?.duration ?? 0;
@@ -98,6 +108,31 @@ export function Controls({
         <span className="spacer" />
         <span className="ref-name">{ref ? ref.source : 'no reference'}</span>
         {error && <span className="error">{error}</span>}
+      </div>
+      <div className="row">
+        <input
+          className="video-url"
+          type="text"
+          placeholder="YouTube URL (karaoke video)"
+          value={videoUrl}
+          onChange={(e) => onVideoUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onLoadVideo();
+          }}
+        />
+        <button onClick={onLoadVideo} disabled={playing || counting}>
+          Load video
+        </button>
+        <label className="offset">
+          Offset
+          <input
+            type="number"
+            step={0.1}
+            value={offset}
+            onChange={(e) => onOffset(parseFloat(e.target.value) || 0)}
+          />
+          s
+        </label>
       </div>
       <div className="row">
         <button

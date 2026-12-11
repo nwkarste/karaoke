@@ -16,6 +16,7 @@ import {
   type Reference,
 } from './reference';
 import { computeScore, type ScoreBreakdown } from './score';
+import { YouTubePlayer, videoIdFromUrl } from './video/youtube';
 
 const PRUNE_PAST = 4; // keep a little history beyond what the strip shows
 
@@ -35,6 +36,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [showDiag, setShowDiag] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoId, setVideoId] = useState<string | null>(null);
+  const [offset, setOffset] = useState(0); // t_song = t_video + offset
 
   const pointsRef = useRef<PitchPoint[]>([]);
   const scorePointsRef = useRef<PitchPoint[]>([]); // never pruned; for scoring
@@ -44,6 +48,9 @@ export default function App() {
   const clockRef = useRef<Clock>({ captureTime: 0, song: 0 });
   const durRef = useRef(0);
   const effRefRef = useRef<Reference | null>(null);
+  const offsetRef = useRef(0);
+  const playerRef = useRef<YouTubePlayer | null>(null);
+  const playerHostRef = useRef<HTMLDivElement | null>(null);
   const lastScoreAtRef = useRef(0);
   const countdownTimerRef = useRef<number | null>(null);
   const chunksRef = useRef(0);
@@ -73,6 +80,43 @@ export default function App() {
     durRef.current = effRef?.duration ?? 0;
     effRefRef.current = effRef;
   }, [effRef]);
+
+  useEffect(() => {
+    offsetRef.current = offset;
+  }, [offset]);
+
+  // Create/load the YouTube player when a video is set. The video is the
+  // authoritative clock for M2; the mic clock (M1) is the fallback when no
+  // video is loaded.
+  useEffect(() => {
+    const host = playerHostRef.current;
+    if (!host || !videoId) {
+      playerRef.current?.dispose();
+      playerRef.current = null;
+      return;
+    }
+    if (playerRef.current) {
+      playerRef.current.loadVideo(videoId);
+    } else {
+      const p = new YouTubePlayer(host, videoId);
+      p.onReady = () => {
+        setPos(p.currentTime + offsetRef.current);
+      };
+      p.onStateChange = (s) => {
+        if (s === 'ended') setPlaying(false);
+      };
+      playerRef.current = p;
+    }
+  }, [videoId]);
+
+  // Dispose the player on unmount.
+  useEffect(
+    () => () => {
+      playerRef.current?.dispose();
+      playerRef.current = null;
+    },
+    [],
+  );
 
   const cancelCountdown = useCallback(() => {
     if (countdownTimerRef.current !== null) {
@@ -107,6 +151,16 @@ export default function App() {
     [loadRef],
   );
 
+  const handleLoadVideo = useCallback(() => {
+    const id = videoIdFromUrl(videoUrl);
+    if (id) {
+      setVideoId(id);
+      setError(null);
+    } else {
+      setError('That does not look like a YouTube URL');
+    }
+  }, [videoUrl]);
+
   // Open the mic once; reuse it across play/pause so restart is instant.
   const ensureCapture = useCallback(async (): Promise<MicCapture> => {
     if (captureRef.current) return captureRef.current;
@@ -119,9 +173,12 @@ export default function App() {
       const cap = captureRef.current;
       const pt = liveRef.current?.processChunk(chunk.t, s);
       if (!cap || !pt) return;
-      // Convert the point's mic-clock time to song position.
-      const clock = clockRef.current;
-      const songT = clock.song + (pt.t - clock.captureTime);
+      // Song position: the video clock (M2) when a video is ready, else the
+      // mic clock (M1 fallback).
+      const player = playerRef.current;
+      const songT = player?.ready
+        ? player.currentTime + offsetRef.current
+        : clockRef.current.song + (pt.t - clockRef.current.captureTime);
       const sp: PitchPoint = { t: songT, f0: pt.f0 };
       pointsRef.current.push(sp);
       scorePointsRef.current.push(sp);
@@ -138,8 +195,15 @@ export default function App() {
     const loop = () => {
       const cap = captureRef.current;
       if (!cap) return;
-      const clock = clockRef.current;
-      const t = clock.song + (cap.time - clock.captureTime);
+      const player = playerRef.current;
+      let t: number;
+      if (player?.ready) {
+        player.tick();
+        t = player.currentTime + offsetRef.current;
+      } else {
+        const clock = clockRef.current;
+        t = clock.song + (cap.time - clock.captureTime);
+      }
       // Throttled score update while singing; a final one at the end.
       const nowMs = performance.now();
       if (nowMs - lastScoreAtRef.current >= 250) {
@@ -181,7 +245,13 @@ export default function App() {
       cancelCountdown();
       try {
         const cap = await ensureCapture();
-        clockRef.current = { captureTime: cap.time, song: from };
+        const player = playerRef.current;
+        if (player?.ready) {
+          player.seek(from - offsetRef.current);
+          player.play();
+        } else {
+          clockRef.current = { captureTime: cap.time, song: from };
+        }
         setLatest(null);
         setPlaying(true);
         startLoop();
@@ -195,6 +265,7 @@ export default function App() {
   const stop = useCallback(() => {
     cancelCountdown();
     cancelAnimationFrame(rafRef.current);
+    playerRef.current?.pause();
     setPlaying(false);
     // Leave the diagnostic as-is: with the RAF loop stopped it freezes on the
     // last captured values, which is what we want to read while paused.
@@ -204,8 +275,13 @@ export default function App() {
   // playhead follows the slider.
   const seek = useCallback(
     (t: number) => {
-      const cap = captureRef.current;
-      if (cap) clockRef.current = { captureTime: cap.time, song: t };
+      const player = playerRef.current;
+      if (player?.ready) {
+        player.seek(t - offsetRef.current);
+      } else {
+        const cap = captureRef.current;
+        if (cap) clockRef.current = { captureTime: cap.time, song: t };
+      }
       setPos(t);
     },
     [],
@@ -288,7 +364,13 @@ export default function App() {
         transpose={transpose}
         onTranspose={setTranspose}
         error={error}
+        videoUrl={videoUrl}
+        onVideoUrl={setVideoUrl}
+        onLoadVideo={handleLoadVideo}
+        offset={offset}
+        onOffset={setOffset}
       />
+      <div ref={playerHostRef} className="video" />
       <PitchStrip
         ref={effRef}
         points={pointsRef.current}

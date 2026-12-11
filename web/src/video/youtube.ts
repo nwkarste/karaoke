@@ -1,0 +1,170 @@
+// YouTube IFrame Player wrapper.
+//
+// The video is the authoritative clock for M2: `t_song = currentTime + offset`.
+// We never download or analyze the audio — playback is the official embed
+// (YouTube ToS). The mic is only the source of the singer's pitch.
+
+export type PlayerState =
+  | 'unstarted'
+  | 'ended'
+  | 'playing'
+  | 'paused'
+  | 'buffering'
+  | 'cued';
+
+/** Minimal shape of the parts of YT.Player we use (no @types/youtube). */
+interface YTPlayer {
+  playVideo(): void;
+  pauseVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  loadVideoById(videoId: string): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  getPlayerState(): number;
+  destroy(): void;
+}
+
+const YT_STATE: Record<number, PlayerState> = {
+  [-1]: 'unstarted',
+  [0]: 'ended',
+  [1]: 'playing',
+  [2]: 'paused',
+  [3]: 'buffering',
+  [5]: 'cued',
+};
+
+interface YTGlobal {
+  YT?: { Player: new (el: string | HTMLElement, opts: unknown) => YTPlayer };
+  onYouTubeIframeAPIReady?: () => void;
+}
+
+let apiPromise: Promise<void> | null = null;
+
+/** Load the IFrame API script once; resolve when `window.YT` is available. */
+function loadApi(): Promise<void> {
+  if (apiPromise) return apiPromise;
+  apiPromise = new Promise((resolve) => {
+    // SAFETY: `window.YT` / `onYouTubeIframeAPIReady` are installed by the
+    // YouTube IFrame script we load below; they aren't in the DOM lib, so we
+    // type them locally.
+    const w = window as unknown as YTGlobal;
+    if (w.YT && w.YT.Player) {
+      resolve();
+      return;
+    }
+    const prev = w.onYouTubeIframeAPIReady;
+    w.onYouTubeIframeAPIReady = () => {
+      prev?.();
+      resolve();
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+  });
+  return apiPromise;
+}
+
+/**
+ * Wraps a YouTube IFrame player. The instance is created against a host
+ * element; `ready` flips true (and `onReady` fires) once the player is
+ * playable. `tick()` is called from the render loop to refresh the clock.
+ */
+export class YouTubePlayer {
+  currentTime = 0;
+  duration = 0;
+  state: PlayerState = 'unstarted';
+  ready = false;
+
+  onReady: (() => void) | null = null;
+  onStateChange: ((s: PlayerState) => void) | null = null;
+
+  private player: YTPlayer | null = null;
+  private readonly el: HTMLElement;
+
+  constructor(el: HTMLElement, videoId: string) {
+    this.el = el;
+    void loadApi().then(() => {
+      // SAFETY: `window.YT.Player` is guaranteed present here — `loadApi()`
+      // resolves only after the IFrame script has set it.
+      const w = window as unknown as YTGlobal;
+      if (!w.YT || !w.YT.Player) return;
+      this.player = new w.YT.Player(this.el, {
+        videoId,
+        events: {
+          onReady: () => {
+            this.ready = true;
+            this.duration = this.player?.getDuration() ?? 0;
+            this.onReady?.();
+          },
+          onStateChange: (e: { data: number }) => {
+            const s = YT_STATE[e.data] ?? 'unstarted';
+            if (s !== this.state) {
+              this.state = s;
+              this.onStateChange?.(s);
+            }
+          },
+        },
+      });
+    });
+  }
+
+  /** Refresh the clock from the player; call from the render loop. */
+  tick(): void {
+    if (!this.player) return;
+    this.currentTime = this.player.getCurrentTime();
+    const d = this.player.getDuration();
+    if (d > 0) this.duration = d;
+  }
+
+  play(): void {
+    this.player?.playVideo();
+  }
+  pause(): void {
+    this.player?.pauseVideo();
+  }
+  seek(t: number): void {
+    this.player?.seekTo(t, true);
+  }
+  loadVideo(videoId: string): void {
+    this.player?.loadVideoById(videoId);
+  }
+  dispose(): void {
+    this.player?.destroy();
+    this.player = null;
+    this.ready = false;
+  }
+}
+
+/**
+ * Extract a video ID from a YouTube URL (or accept a bare ID). Returns null
+ * if it doesn't look like a YouTube video.
+ */
+export function videoIdFromUrl(input: string): string | null {
+  const s = input.trim();
+  if (!s) return null;
+  // Bare 11-char ID.
+  if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    const host = u.hostname.replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const id = u.pathname.slice(1);
+      return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host === 'youtube.com') {
+      if (u.pathname.startsWith('/embed/')) {
+        const id = u.pathname.slice('/embed/'.length);
+        return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+      }
+      if (u.pathname.startsWith('/v/')) {
+        const id = u.pathname.slice('/v/'.length);
+        return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+      }
+      const v = u.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
