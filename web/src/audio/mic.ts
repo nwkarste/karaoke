@@ -8,7 +8,9 @@ export interface MicChunk {
 
 /**
  * Captures microphone audio and streams it to a callback in fixed chunks.
- * The mic is never routed to the speakers (feedback protection).
+ * The worklet node is connected to the destination so it is rendered
+ * (process() is only called on rendered nodes), but the processor fills its
+ * output with silence, so nothing plays out the speakers (no feedback).
  */
 export class MicCapture {
   private ctx: AudioContext | null = null;
@@ -47,6 +49,9 @@ export class MicCapture {
       this.onChunk({ t: data.t, samples: data.s });
     };
     source.connect(node);
+    // The node must reach the destination to be rendered; the processor
+    // outputs silence, so this is inaudible.
+    node.connect(ctx.destination);
 
     this.ctx = ctx;
     this.stream = stream;
