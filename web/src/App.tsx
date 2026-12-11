@@ -168,7 +168,8 @@ export default function App() {
     cancelCountdown();
     cancelAnimationFrame(rafRef.current);
     setPlaying(false);
-    setDiag((d) => ({ ...d, active: false }));
+    // Leave the diagnostic as-is: with the RAF loop stopped it freezes on the
+    // last captured values, which is what we want to read while paused.
   }, [cancelCountdown]);
 
   // Seek: jump to song position t; if playing, rebase the clock so the
