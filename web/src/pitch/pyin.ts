@@ -22,6 +22,8 @@ export interface PitchParams {
   maxFreq: number;
   clarity: number; // a key max must be >= clarity * nMax to be accepted
   maxFlatness: number; // reject frames whose spectral flatness exceeds this
+  highBandHz: number; // cutoff for the high-band energy ratio
+  maxHighBand: number; // reject frames with more power above highBandHz than this
 }
 
 // In-place iterative radix-2 Cooley-Tukey FFT. re/im must be the same power-of-two length.
@@ -54,12 +56,20 @@ function fft(re: Float32Array, im: Float32Array): void {
   }
 }
 
+export interface SpectralStats {
+  flatness: number; // ~0 for a peaky/tonal spectrum, ~1 for a flat/noise one
+  highBandRatio: number; // fraction of (DC-excluded) power above highBandHz
+}
+
 /**
- * Spectral flatness: geometric mean / arithmetic mean of the power spectrum
- * (DC excluded). ~0 for a peaky/tonal spectrum (voiced), approaching 1 for a
- * flat/noise-like spectrum (voiceless fricatives such as "S").
+ * Spectral stats from one Hann-windowed FFT:
+ *  - flatness: geometric/arithmetic mean of the power spectrum. ~0 for a
+ *    peaky/tonal spectrum (voiced), ~1 for a flat/noise-like one.
+ *  - highBandRatio: fraction of the (DC-excluded) power above highBandHz.
+ *    Voiced notes keep most of their energy in the vocal range; voiceless
+ *    sibilants like "S" put most of it far above, so this is high for them.
  */
-export function spectralFlatness(x: Float32Array): number {
+export function spectralStats(x: Float32Array, fs: number, highBandHz: number): SpectralStats {
   const n = x.length;
   const re = new Float32Array(n);
   const im = new Float32Array(n);
@@ -69,15 +79,21 @@ export function spectralFlatness(x: Float32Array): number {
   }
   fft(re, im);
   let sumLog = 0, sumLin = 0, count = 0;
+  let highPow = 0, totalPow = 0;
+  const highBin = Math.max(1, Math.floor((highBandHz * n) / fs));
   for (let k = 1; k < n / 2; k++) {
     const p = re[k] * re[k] + im[k] * im[k];
-    if (p <= 0) return 0; // a zero bin means a very peaky spectrum
-    sumLog += Math.log(p);
-    sumLin += p;
-    count++;
+    totalPow += p;
+    if (k >= highBin) highPow += p;
+    if (p > 0) {
+      sumLog += Math.log(p);
+      sumLin += p;
+      count++;
+    }
   }
-  if (count === 0) return 0;
-  return Math.exp(sumLog / count) / (sumLin / count);
+  const flatness = count > 0 ? Math.exp(sumLog / count) / (sumLin / count) : 0;
+  const highBandRatio = totalPow > 0 ? highPow / totalPow : 0;
+  return { flatness, highBandRatio };
 }
 
 export interface PitchResult {
@@ -85,6 +101,8 @@ export interface PitchResult {
   voiced: boolean;
   clarity: number; // 0..1, how distinct the pitch is
   rms: number; // RMS of the analyzed window (for downstream gating)
+  flatness: number; // spectral flatness (diagnostics)
+  highBand: number; // fraction of power above highBandHz (diagnostics)
 }
 
 export const DEFAULT_PITCH: Omit<PitchParams, 'sampleRate'> = {
@@ -93,6 +111,8 @@ export const DEFAULT_PITCH: Omit<PitchParams, 'sampleRate'> = {
   maxFreq: 1050,
   clarity: 0.9,
   maxFlatness: 0.1,
+  highBandHz: 2500,
+  maxHighBand: 0.5,
 };
 
 // Global NSDF maximum below this is treated as unvoiced.
@@ -108,15 +128,17 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
   for (let j = 0; j < x.length; j++) energy += x[j] * x[j];
   const rms = Math.sqrt(energy / x.length);
   if (rms < MIN_RMS) {
-    return { f0: 0, voiced: false, clarity: 0, rms };
+    return { f0: 0, voiced: false, clarity: 0, rms, flatness: 0, highBand: 0 };
   }
 
   const tauMin = Math.max(2, Math.floor(fs / p.maxFreq));
   const tauMax = Math.min(x.length - 2, Math.ceil(fs / p.minFreq));
-  if (tauMax <= tauMin) return { f0: 0, voiced: false, clarity: 0, rms };
+  if (tauMax <= tauMin) {
+    return { f0: 0, voiced: false, clarity: 0, rms, flatness: 0, highBand: 0 };
+  }
 
   const w = x.length - tauMax - 1; // correlation window width
-  if (w <= 0) return { f0: 0, voiced: false, clarity: 0, rms };
+  if (w <= 0) return { f0: 0, voiced: false, clarity: 0, rms, flatness: 0, highBand: 0 };
 
   // Sliding energy E[k] = sum_{j=0}^{w-1} x[j+k]^2.
   const x2 = new Float32Array(x.length);
@@ -146,12 +168,20 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
     }
   }
 
-  if (nMax < MIN_CLARITY) return { f0: 0, voiced: false, clarity: 0, rms };
+  if (nMax < MIN_CLARITY) {
+    return { f0: 0, voiced: false, clarity: 0, rms, flatness: 0, highBand: 0 };
+  }
 
-  // Spectral flatness: reject noise-like (voiceless fricative) frames that the
-  // NSDF happens to lock onto — e.g. the broadband "S" that spikes to the top.
-  if (spectralFlatness(x) > p.maxFlatness) {
-    return { f0: 0, voiced: false, clarity: 0, rms };
+  // Voicing discrimination via spectral stats: reject frames that are
+  // noise-like (high flatness) or have most of their energy far above the
+  // vocal range (high high-band ratio) — e.g. the voiceless "S" that would
+  // otherwise spike to the top of the chart.
+  const stats = spectralStats(x, fs, p.highBandHz);
+  if (stats.highBandRatio > p.maxHighBand || stats.flatness > p.maxFlatness) {
+    return {
+      f0: 0, voiced: false, clarity: 0, rms,
+      flatness: stats.flatness, highBand: stats.highBandRatio,
+    };
   }
 
   // Key maxima: local maxima of NSDF.
@@ -183,5 +213,8 @@ export function detectPitch(x: Float32Array, p: PitchParams): PitchResult {
     const delta = (xl - xr) / (2 * denom2);
     if (Math.abs(delta) < 1) tau += delta;
   }
-  return { f0: fs / tau, voiced: true, clarity: Math.min(1, nsdf[tauBest]), rms };
+  return {
+    f0: fs / tau, voiced: true, clarity: Math.min(1, nsdf[tauBest]), rms,
+    flatness: stats.flatness, highBand: stats.highBandRatio,
+  };
 }

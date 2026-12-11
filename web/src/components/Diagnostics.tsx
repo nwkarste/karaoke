@@ -27,9 +27,7 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
   const levelPct = Math.round(d.level * 100);
   const last = d.last;
   const det = last
-    ? last.voiced
-      ? `voiced ${last.f0.toFixed(0)}Hz · clarity ${last.clarity.toFixed(2)}`
-      : `unvoiced · clarity ${last.clarity.toFixed(2)}`
+    ? `${last.voiced ? `voiced ${last.f0.toFixed(0)}Hz` : 'unvoiced'} · clarity ${last.clarity.toFixed(2)} · hi ${last.highBand.toFixed(2)} · flat ${last.flatness.toFixed(2)}`
     : 'no frames yet';
   // wl = worklet heartbeat: process() call count + shape of the mic input.
   const wl = d.worklet

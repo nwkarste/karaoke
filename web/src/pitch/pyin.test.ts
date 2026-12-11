@@ -1,5 +1,5 @@
 // Node-runnable tests for the pYIN detector: `npm test` in web/.
-import { detectPitch, DEFAULT_PITCH, spectralFlatness } from './pyin';
+import { detectPitch, DEFAULT_PITCH, spectralStats } from './pyin';
 
 let failures = 0;
 function check(cond: boolean, msg: string): void {
@@ -64,11 +64,17 @@ for (let i = 0; i < frame; i++) noise[i] = (rnd() * 2 - 1) * 0.5;
 check(!detectPitch(noise, p).voiced, 'white noise -> unvoiced');
 
 // Spectral flatness: low for a tone (voiced), high for noise (voiceless).
-check(spectralFlatness(sine(440)) < 0.1, `sine flatness low (${spectralFlatness(sine(440)).toFixed(3)})`);
-check(spectralFlatness(noise) > 0.1, `noise flatness high (${spectralFlatness(noise).toFixed(3)})`);
+const hf = 2500; // high-band cutoff, matches DEFAULT_PITCH.highBandHz
+check(spectralStats(sine(440), fs, hf).flatness < 0.1, `sine flatness low (${spectralStats(sine(440), fs, hf).flatness.toFixed(3)})`);
+check(spectralStats(noise, fs, hf).flatness > 0.1, `noise flatness high (${spectralStats(noise, fs, hf).flatness.toFixed(3)})`);
+
+// High-band ratio: low for a tone (energy in the vocal range), high for
+// broadband/"S"-like noise (most energy above the vocal range).
+check(spectralStats(sine(440), fs, hf).highBandRatio < 0.5, `sine high-band low (${spectralStats(sine(440), fs, hf).highBandRatio.toFixed(3)})`);
+check(spectralStats(noise, fs, hf).highBandRatio > 0.5, `noise high-band high (${spectralStats(noise, fs, hf).highBandRatio.toFixed(3)})`);
 
 // A noise-dominated "S"-like signal (a weak tone buried in broadband noise)
-// is rejected by the flatness gate, not just the clarity gate.
+// is rejected by the spectral gates, not just the clarity gate.
 const sibilant = new Float32Array(frame);
 for (let i = 0; i < frame; i++) {
   sibilant[i] = 0.2 * Math.sin((2 * Math.PI * 440 * i) / fs) + (rnd() * 2 - 1) * 0.8;
