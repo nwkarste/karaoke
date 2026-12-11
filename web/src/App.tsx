@@ -68,6 +68,9 @@ export default function App() {
   });
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
+  // True when the current reference was auto-loaded from a video (vs a manual
+  // pick) — auto-load may replace an auto-loaded ref, never a manual one.
+  const [refAuto, setRefAuto] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -233,6 +236,7 @@ export default function App() {
       setEditableNotes(null);
       setSelected([]);
       setServerSong(null);
+      setRefAuto(false);
       setError(null);
     },
     [cancelCountdown],
@@ -280,11 +284,12 @@ export default function App() {
   }, [serverUrl]);
 
   const loadSong = useCallback(
-    (id: string) => {
+    (id: string, auto = false) => {
       getSong(serverUrl, id)
         .then((song) => {
           loadRef(song.reference);
           setServerSong(song);
+          setRefAuto(auto);
           setError(null);
         })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
@@ -296,11 +301,14 @@ export default function App() {
   // and auto-load a matching reference (only if one isn't already loaded).
   const handleVideoMeta = useCallback(
     (meta: VideoMeta) => {
-      if (!serverUrl || ref) return;
+      if (!serverUrl) return;
+      // Respect a manually-loaded reference; allow replacing an auto-loaded one
+      // (so a playlist / sequence of videos each loads its own reference).
+      if (ref && !refAuto) return;
       const candidate = parseVideoMeta(meta.title, meta.author);
       const finish = (list: Song[]) => {
         const match = matchSong(candidate, list);
-        if (match) loadSong(match.song.id);
+        if (match) loadSong(match.song.id, true);
       };
       if (songs.length > 0) {
         finish(songs);
@@ -313,7 +321,7 @@ export default function App() {
           .catch(() => {});
       }
     },
-    [serverUrl, ref, songs, loadSong],
+    [serverUrl, ref, refAuto, songs, loadSong],
   );
   const handleVideoMetaRef = useRef(handleVideoMeta);
   useEffect(() => {
