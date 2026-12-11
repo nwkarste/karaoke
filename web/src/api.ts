@@ -92,3 +92,11 @@ export function createSong(
     body: JSON.stringify(payload),
   });
 }
+
+export function deleteSong(base: string, id: string): Promise<null> {
+  return request<null>(
+    base,
+    `/api/references/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+}

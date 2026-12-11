@@ -31,6 +31,7 @@ interface Props {
   serverSongId: string | null;
   onLoadSong: (id: string) => void;
   onCreateSong: (title: string, artist: string) => void;
+  onDeleteSong: () => void;
   editing: boolean;
   onStartEditing: () => void;
   onStopEditing: () => void;
@@ -77,6 +78,7 @@ export function Controls({
   serverSongId,
   onLoadSong,
   onCreateSong,
+  onDeleteSong,
   editing,
   onStartEditing,
   onStopEditing,
@@ -197,6 +199,15 @@ export function Controls({
               </option>
             ))}
           </select>
+        )}
+        {serverSongId !== null && (
+          <button
+            onClick={onDeleteSong}
+            disabled={playing || counting}
+            title="Delete this song from the server"
+          >
+            🗑 Delete
+          </button>
         )}
         {canCreateSong && (
           <button

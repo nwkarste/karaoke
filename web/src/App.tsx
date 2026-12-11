@@ -23,6 +23,7 @@ import {
 import { computeScore, type ScoreBreakdown } from './score';
 import {
   createSong,
+  deleteSong,
   getSong,
   listSongs,
   saveSong,
@@ -300,6 +301,21 @@ export default function App() {
     },
     [ref, serverUrl],
   );
+
+  // Remove the currently-loaded server song from the database.
+  const handleDeleteSong = useCallback(() => {
+    if (!serverSong || !serverUrl) return;
+    if (!window.confirm(`Delete "${serverSong.title}" from the server?`)) {
+      return;
+    }
+    deleteSong(serverUrl, serverSong.id)
+      .then(() => {
+        setSongs((list) => list.filter((s) => s.id !== serverSong.id));
+        setServerSong(null);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [serverSong, serverUrl]);
 
   // --- Edit mode: locally edit the note bar, then re-export the reference ---
   const startEditing = useCallback(() => {
@@ -745,6 +761,7 @@ export default function App() {
         serverSongId={serverSong?.id ?? null}
         onLoadSong={loadSong}
         onCreateSong={handleCreateSong}
+        onDeleteSong={handleDeleteSong}
         editing={editing}
         onStartEditing={startEditing}
         onStopEditing={stopEditing}

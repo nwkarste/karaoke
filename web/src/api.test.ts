@@ -1,6 +1,13 @@
 // Node-runnable tests for the reference-server API client: `npm test` in web/.
 import type { Reference } from './reference';
-import { ApiError, createSong, getSong, listSongs, saveSong } from './api';
+import {
+  ApiError,
+  createSong,
+  deleteSong,
+  getSong,
+  listSongs,
+  saveSong,
+} from './api';
 
 const ref: Reference = {
   version: 1,
@@ -119,6 +126,25 @@ async function main(): Promise<void> {
       await createSong('http://x', { title: 'A', artist: 'B', reference: ref });
       check(path === 'http://x/api/references', 'createSong posts to /api/references');
       check(method === 'POST', 'createSong uses POST');
+    } finally {
+      restore();
+    }
+  }
+  {
+    let path = '';
+    let method = '';
+    const restore = mockFetch((url, init) => {
+      path = url;
+      method = init?.method ?? '';
+      return new Response(null, { status: 204 });
+    });
+    try {
+      await deleteSong('http://x', 'a b');
+      check(
+        path === 'http://x/api/references/a%20b',
+        'deleteSong deletes /api/references/{id} (URL-encoded)',
+      );
+      check(method === 'DELETE', 'deleteSong uses DELETE');
     } finally {
       restore();
     }
