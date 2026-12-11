@@ -738,7 +738,11 @@ export default function App() {
             )
             .then(() => {
               loadingSongRef.current = false;
-              if (reconPlayingRef.current && !playingRef.current) {
+              // A new current song just loaded. If the session is playing,
+              // (re)start it — playingRef is often already true from the
+              // previous song (a skip keeps status "playing"), so we can't
+              // rely on it being false.
+              if (reconPlayingRef.current) {
                 void play(0);
               }
             });
