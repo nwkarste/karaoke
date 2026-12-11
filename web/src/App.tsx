@@ -116,6 +116,10 @@ export default function App() {
   const reconPlayingRef = useRef(false);
   const reconRestartRef = useRef(0);
   const loadingSongRef = useRef(false);
+  // The loaded reference, in a ref so stable callbacks (play, the session
+  // reconciler) always read the current value instead of a stale closure.
+  const refRef = useRef<Reference | null>(null);
+  refRef.current = ref;
   const [diag, setDiag] = useState<DiagnosticsData>({
     active: false,
     chunks: 0,
@@ -612,7 +616,7 @@ export default function App() {
 
   const play = useCallback(
     async (from: number) => {
-      if (!ref) return;
+      if (!refRef.current) return;
       cancelCountdown();
       try {
         const cap = await ensureCapture();
@@ -635,7 +639,7 @@ export default function App() {
         setError(e instanceof Error ? e.message : String(e));
       }
     },
-    [ref, ensureCapture, startLoop, cancelCountdown],
+    [ensureCapture, startLoop, cancelCountdown],
   );
 
   const stop = useCallback(() => {
@@ -743,6 +747,11 @@ export default function App() {
     [loadSongAsync, play, stop, restart],
   );
 
+  // The Session captures this wrapper once; it always forwards to the latest
+  // reconciler (whose closures track the current ref/play/etc.).
+  const handleSessionStateRef = useRef(handleSessionState);
+  handleSessionStateRef.current = handleSessionState;
+
   const stopSession = useCallback(() => {
     sessionRef.current?.close();
     sessionRef.current = null;
@@ -755,7 +764,7 @@ export default function App() {
     stopSession();
     const code = genSessionCode();
     const s = new Session(code, {
-      onState: handleSessionState,
+      onState: (st) => handleSessionStateRef.current(st),
       onError: (m) => setError(m),
     });
     s.connect(serverUrl);
@@ -765,7 +774,7 @@ export default function App() {
     reconCurrentRef.current = null;
     reconPlayingRef.current = false;
     reconRestartRef.current = 0;
-  }, [serverUrl, handleSessionState, stopSession]);
+  }, [serverUrl, stopSession]);
 
   // Close the session on unmount.
   useEffect(() => () => sessionRef.current?.close(), []);
