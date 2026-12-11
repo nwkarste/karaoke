@@ -66,8 +66,30 @@ function feed(live: LivePitch, freq: number, amp: number, n: number) {
   check(res.length <= 2, `post-loud quiet tone gated (got ${res.length} points)`);
 }
 
+// D: a 1-frame onset spike (a high blip between two sustained 440s) is
+// rejected — no point near the spike frequency should be emitted.
+{
+  const live = new LivePitch(fs);
+  const res = [
+    ...feed(live, 440, 0.5, 8),
+    ...feed(live, 1000, 0.5, 1),
+    ...feed(live, 440, 0.5, 8),
+  ];
+  const spikes = res.filter((r) => r.f0 > 900).length;
+  check(spikes === 0, `onset spike rejected (got ${spikes} points >900Hz)`);
+}
+
+// E: a sustained high note (a real change) is accepted after confirmation.
+{
+  const live = new LivePitch(fs);
+  feed(live, 440, 0.5, 8); // establish 440
+  const res = feed(live, 900, 0.5, 12);
+  const ok = res.filter((r) => Math.abs(r.f0 - 900) / 900 < 0.1).length;
+  check(ok >= 5, `sustained 900Hz note accepted (got ${ok} points near 900)`);
+}
+
 if (failures > 0) {
   // Throwing makes the runner (tsx) exit non-zero without needing Node types.
-  throw new Error(`${failures} LivePitch gate test(s) failed`);
+  throw new Error(`${failures} LivePitch test(s) failed`);
 }
-console.log('\nall LivePitch gate tests passed');
+console.log('\nall LivePitch tests passed');
