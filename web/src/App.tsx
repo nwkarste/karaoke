@@ -201,10 +201,14 @@ export default function App() {
   // Used to highlight the current line and to auto-scroll.
   const currentLyricIdx = useMemo(() => {
     if (!lyrics || lyrics.length === 0) return -1;
+    // Return the LAST line whose [start, end) covers pos. Auto-captions often
+    // have overlapping ranges, so the most recent line (the one being sung)
+    // wins — not the first match, which would lag a line behind.
+    let result = -1;
     for (let i = 0; i < lyrics.length; i++) {
-      if (pos >= lyrics[i].start && pos < lyrics[i].end) return i;
+      if (pos >= lyrics[i].start && pos < lyrics[i].end) result = i;
     }
-    return -1;
+    return result;
   }, [pos, lyrics]);
 
   // Auto-scroll the lyrics so the current line sits in a natural reading
