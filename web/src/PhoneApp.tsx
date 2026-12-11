@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getExtractJob,
   listSongs,
@@ -35,24 +35,18 @@ export function PhoneApp() {
   const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
   const sessionRef = useRef<Session | null>(null);
 
-  // Load the song list (for names + the picker), and keep it fresh so a song
-  // added from another client shows up without a manual reload.
-  useEffect(() => {
+  // Load the song list (for names + the picker). Also called when the picker
+  // opens, so a song added from another client shows up without a manual reload.
+  const loadSongs = useCallback(() => {
     if (!serverUrl) return;
-    let alive = true;
-    const refresh = () =>
-      listSongs(serverUrl)
-        .then((s) => {
-          if (alive) setSongs(s);
-        })
-        .catch(() => {});
-    refresh();
-    const t = setInterval(refresh, 15000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
+    listSongs(serverUrl)
+      .then(setSongs)
+      .catch(() => {});
   }, [serverUrl]);
+
+  useEffect(() => {
+    loadSongs();
+  }, [loadSongs]);
 
   // Poll a YouTube extraction job while it's in progress; refresh the song
   // list when it finishes.
@@ -248,7 +242,12 @@ export function PhoneApp() {
 
       <div className="phone-add">
         <div className="phone-queue-label">Queue a song</div>
-        <SongPicker songs={songs} value={pending} onSelect={setPending} />
+        <SongPicker
+          songs={songs}
+          value={pending}
+          onSelect={setPending}
+          onOpen={loadSongs}
+        />
         <button className="phone-btn" onClick={queuePending} disabled={!pending}>
           ➕ Queue{pending ? `: ${songName(songs, pending)}` : ''}
         </button>

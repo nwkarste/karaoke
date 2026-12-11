@@ -220,6 +220,7 @@ export function Controls({
           songs={songs}
           value={sessionActive ? sessionCurrent : serverSongId}
           onSelect={sessionActive ? onQueueSong : onLoadSong}
+          onOpen={onLoadSongs}
         />
         {serverSongId !== null && (
           <button

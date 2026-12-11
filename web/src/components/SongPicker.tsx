@@ -6,6 +6,8 @@ interface Props {
   /** The currently-loaded song id (or null). */
   value: string | null;
   onSelect: (id: string) => void;
+  /** Called when the panel opens (so the parent can refresh the list). */
+  onOpen?: () => void;
 }
 
 function songLabel(s: Song): string {
@@ -18,7 +20,7 @@ function songLabel(s: Song): string {
  * the filtered, sorted song list below. Replaces the old always-visible
  * filter input + native <select>.
  */
-export function SongPicker({ songs, value, onSelect }: Props) {
+export function SongPicker({ songs, value, onSelect, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<'artist' | 'title'>('artist');
@@ -67,6 +69,7 @@ export function SongPicker({ songs, value, onSelect }: Props) {
   const openPanel = () => {
     setFilter('');
     setOpen(true);
+    onOpen?.();
   };
 
   const choose = (id: string) => {
