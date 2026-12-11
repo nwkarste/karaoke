@@ -1,6 +1,8 @@
 """Tests for the FastAPI + SQLite reference server."""
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -144,3 +146,81 @@ def test_validation_rejects_empty_title(tmp_path):
         json={"title": "", "artist": "X", "reference": _sample_ref()},
     )
     assert r.status_code == 422
+
+
+def test_track_upload_get_delete(tmp_path):
+    client = _client(tmp_path)
+    r = client.post(
+        "/api/references",
+        json={"title": "T", "artist": "A", "reference": _sample_ref()},
+    )
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    assert r.json()["has_track"] is False
+
+    # No track yet -> 404.
+    assert client.get(f"/api/references/{sid}/track").status_code == 404
+
+    # Upload a track.
+    payload = b"fake-wav-bytes"
+    b64 = base64.b64encode(payload).decode()
+    r = client.put(
+        f"/api/references/{sid}/track",
+        json={"track": b64, "track_format": "wav"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["has_track"] is True
+    assert r.json()["track_format"] == "wav"
+
+    # Get it back with the right content type.
+    r = client.get(f"/api/references/{sid}/track")
+    assert r.status_code == 200
+    assert r.content == payload
+    assert r.headers["content-type"] == "audio/wav"
+
+    # Updating the reference must NOT wipe the track.
+    r = client.put(
+        f"/api/references/{sid}",
+        json={"title": "T", "artist": "A", "reference": _sample_ref(duration=20.0)},
+    )
+    assert r.status_code == 200
+    assert r.json()["has_track"] is True
+
+    # Delete the track.
+    assert client.delete(f"/api/references/{sid}/track").status_code == 204
+    assert client.get(f"/api/references/{sid}").json()["has_track"] is False
+    assert client.get(f"/api/references/{sid}/track").status_code == 404
+
+
+def test_create_with_track(tmp_path):
+    client = _client(tmp_path)
+    payload = b"track-bytes"
+    b64 = base64.b64encode(payload).decode()
+    r = client.post(
+        "/api/references",
+        json={
+            "title": "T2",
+            "artist": "A2",
+            "reference": _sample_ref(),
+            "track": b64,
+            "track_format": "mp3",
+        },
+    )
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    assert r.json()["has_track"] is True
+    assert r.json()["track_format"] == "mp3"
+    assert client.get(f"/api/references/{sid}/track").content == payload
+
+
+def test_track_endpoints_404_for_unknown(tmp_path):
+    client = _client(tmp_path)
+    assert client.get("/api/references/nope/track").status_code == 404
+    assert (
+        client.put(
+            "/api/references/nope/track",
+            json={"track": "aGk=", "track_format": "wav"},
+        ).status_code
+        == 404
+    )
+    assert client.delete("/api/references/nope/track").status_code == 404

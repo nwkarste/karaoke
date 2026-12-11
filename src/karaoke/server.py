@@ -10,6 +10,7 @@ is derived from artist+title for clean, stable URLs.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -19,24 +20,32 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS "references" (
-  id          TEXT    PRIMARY KEY,
-  title       TEXT    NOT NULL,
-  artist      TEXT    NOT NULL DEFAULT '',
-  duration    REAL    NOT NULL,
-  created_at  TEXT    NOT NULL,
-  updated_at  TEXT    NOT NULL,
-  data        TEXT    NOT NULL
+  id            TEXT    PRIMARY KEY,
+  title         TEXT    NOT NULL,
+  artist        TEXT    NOT NULL DEFAULT '',
+  duration      REAL    NOT NULL,
+  created_at    TEXT    NOT NULL,
+  updated_at    TEXT    NOT NULL,
+  data          TEXT    NOT NULL,
+  track         BLOB,
+  track_format  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_references_artist ON "references" (artist);
 CREATE INDEX IF NOT EXISTS idx_references_title  ON "references" (title);
 """
+
+# Columns added after the initial schema; applied to pre-existing DBs.
+_MIGRATIONS = [
+    ('ALTER TABLE "references" ADD COLUMN track BLOB', "track"),
+    ('ALTER TABLE "references" ADD COLUMN track_format TEXT', "track_format"),
+]
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:
@@ -45,7 +54,17 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after the initial schema (idempotent)."""
+    cols = {row[1] for row in conn.execute('PRAGMA table_info("references")')}
+    for stmt, col in _MIGRATIONS:
+        if col not in cols:
+            conn.execute(stmt)
+            cols.add(col)
 
 
 def init_db(db_path: str | Path) -> None:
@@ -91,6 +110,12 @@ def _duration_of(ref: dict[str, Any]) -> float:
 
 
 def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, Any]:
+    # The list query provides a lightweight `has_track` bool; the detail
+    # queries (SELECT *) carry the actual `track` BLOB.
+    keys = row.keys()
+    has_track = (
+        row["track"] is not None if "track" in keys else bool(row["has_track"])
+    )
     out: dict[str, Any] = {
         "id": row["id"],
         "title": row["title"],
@@ -98,6 +123,8 @@ def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, An
         "duration": row["duration"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "has_track": has_track,
+        "track_format": row["track_format"],
     }
     if with_reference:
         try:
@@ -110,11 +137,41 @@ def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, An
 
 
 class SongPayload(BaseModel):
-    """Body for create/update: the song identity plus the reference JSON."""
+    """Body for create/update: the song identity plus the reference JSON.
+
+    On create, an optional base64 backing track may be included. On update
+    only title/artist/reference change — the track is managed by the
+    dedicated /track endpoint so editing notes never wipes it.
+    """
 
     title: str = Field(..., min_length=1)
     artist: str = ""
     reference: dict[str, Any]
+    track: str | None = None  # base64-encoded audio bytes (create only)
+    track_format: str | None = None  # e.g. "wav", "mp3"
+
+
+class TrackPayload(BaseModel):
+    """Body for uploading a backing track: base64 audio + its format."""
+
+    track: str
+    track_format: str = "wav"
+
+
+# track_format -> Content-Type for the /track endpoint.
+_MEDIA = {
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "ogg": "audio/ogg",
+    "flac": "audio/flac",
+    "m4a": "audio/mp4",
+}
+
+
+def _decode_track(b64: str | None) -> bytes | None:
+    if b64 is None:
+        return None
+    return base64.b64decode(b64)
 
 
 def create_app(db_path: str | Path) -> FastAPI:
@@ -151,7 +208,8 @@ def create_app(db_path: str | Path) -> FastAPI:
     @app.get("/api/references")
     def list_references(db: sqlite3.Connection = Depends(get_db)):
         rows = db.execute(
-            "SELECT id, title, artist, duration, created_at, updated_at "
+            "SELECT id, title, artist, duration, created_at, updated_at, "
+            "(track IS NOT NULL) AS has_track, track_format "
             'FROM "references" ORDER BY artist, title'
         ).fetchall()
         return [_row_to_song(r) for r in rows]
@@ -169,8 +227,9 @@ def create_app(db_path: str | Path) -> FastAPI:
         duration = _duration_of(payload.reference)
         db.execute(
             'INSERT INTO "references" '
-            "(id, title, artist, duration, created_at, updated_at, data) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(id, title, artist, duration, created_at, updated_at, data, "
+            "track, track_format) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 slug,
                 payload.title,
@@ -179,6 +238,8 @@ def create_app(db_path: str | Path) -> FastAPI:
                 now,
                 now,
                 json.dumps(payload.reference),
+                _decode_track(payload.track),
+                payload.track_format,
             ),
         )
         db.commit()
@@ -213,6 +274,43 @@ def create_app(db_path: str | Path) -> FastAPI:
         db.commit()
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="reference not found")
+        return None
+
+    @app.get("/api/references/{ref_id}/track")
+    def get_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
+        row = fetch(db, ref_id)
+        if row["track"] is None:
+            raise HTTPException(status_code=404, detail="no backing track")
+        fmt = (row["track_format"] or "wav").lower()
+        return Response(
+            content=row["track"],
+            media_type=_MEDIA.get(fmt, "application/octet-stream"),
+        )
+
+    @app.put("/api/references/{ref_id}/track")
+    def update_track(
+        ref_id: str, payload: TrackPayload, db: sqlite3.Connection = Depends(get_db)
+    ):
+        fetch(db, ref_id)  # 404 if missing
+        now = _now_iso()
+        db.execute(
+            'UPDATE "references" SET track = ?, track_format = ?, updated_at = ? '
+            "WHERE id = ?",
+            (_decode_track(payload.track), payload.track_format, now, ref_id),
+        )
+        db.commit()
+        return _row_to_song(fetch(db, ref_id))
+
+    @app.delete("/api/references/{ref_id}/track", status_code=204)
+    def delete_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
+        fetch(db, ref_id)  # 404 if missing
+        now = _now_iso()
+        db.execute(
+            'UPDATE "references" SET track = NULL, track_format = NULL, '
+            "updated_at = ? WHERE id = ?",
+            (now, ref_id),
+        )
+        db.commit()
         return None
 
     # Serve the built web app (web/dist) at / if it exists, so a single
