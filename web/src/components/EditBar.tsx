@@ -8,6 +8,7 @@ interface Props {
   onDelete: () => void;
   onAdd: () => void;
   onSave: () => void;
+  onDone: () => void;
   title: string;
   artist: string;
   onTitleChange: (v: string) => void;
@@ -25,6 +26,7 @@ export function EditBar({
   onDelete,
   onAdd,
   onSave,
+  onDone,
   title,
   artist,
   onTitleChange,
@@ -64,6 +66,9 @@ export function EditBar({
       </button>
       <button onClick={onSave} className="primary">
         💾 Save reference
+      </button>
+      <button onClick={onDone} className="primary">
+        ✓ Done editing
       </button>
       {lockAxis !== 'none' && (
         <span className="editbar-lock">

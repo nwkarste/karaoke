@@ -1345,6 +1345,7 @@ export default function App() {
           onDelete={deleteNote}
           onAdd={addNote}
           onSave={saveReference}
+          onDone={stopEditing}
           title={editTitle}
           artist={editArtist}
           onTitleChange={setEditTitle}
