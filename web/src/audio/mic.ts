@@ -75,8 +75,8 @@ export class MicCapture {
     const node = new AudioWorkletNode(ctx, 'karaoke-mic');
     node.port.onmessage = (ev: MessageEvent) => {
       const data = ev.data as {
-        t?: number;
         s?: Float32Array;
+        n?: number;
         debug?: WorkletDebug;
         debugError?: string;
       };
@@ -88,7 +88,13 @@ export class MicCapture {
         this.workletDebug = data.debug;
         return;
       }
-      this.onChunk({ t: data.t as number, samples: data.s as Float32Array });
+      // Timestamp on the main thread: this.ctx.currentTime is the same clock
+      // base as cap.time / the song-position clock, and this.context is not
+      // available inside the worklet.
+      this.onChunk({
+        t: this.ctx ? this.ctx.currentTime : 0,
+        samples: data.s as Float32Array,
+      });
     };
     source.connect(node);
     // The node must reach the destination to be rendered; the processor

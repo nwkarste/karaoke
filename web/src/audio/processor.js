@@ -3,6 +3,11 @@
 //
 // Plain JS on purpose: Vite's `?url` import emits this file verbatim (no TS
 // compilation), so it must be valid browser JavaScript.
+//
+// Note: `this.context` is not reliably available in the worklet scope (it
+// is undefined in at least Firefox), so chunks are timestamped on the main
+// thread instead (see mic.ts), which uses the same clock base as the song
+// position.
 
 const CHUNK = 1024;
 
@@ -12,6 +17,7 @@ class MicProcessor extends AudioWorkletProcessor {
     this.buf = new Float32Array(CHUNK);
     this.pos = 0;
     this.calls = 0;
+    this.emitted = 0; // total samples streamed (diagnostics)
   }
 
   process(inputs, outputs) {
@@ -38,11 +44,13 @@ class MicProcessor extends AudioWorkletProcessor {
 
         stage = 'emit';
         if (this.pos >= CHUNK) {
+          // Send only the samples (+ a running count); the main thread
+          // assigns the timestamp.
           const samples = new Float32Array(this.buf);
-          this.port.postMessage(
-            { t: this.context.currentTime, s: samples },
-            [samples.buffer],
-          );
+          this.port.postMessage({ s: samples, n: this.emitted }, [
+            samples.buffer,
+          ]);
+          this.emitted += CHUNK;
           this.pos = 0;
         }
       }
