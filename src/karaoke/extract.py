@@ -121,7 +121,9 @@ def extract(
     # timings are gated more strictly (dropping non-vocal frames from
     # instrumental passages), while frames INSIDE the lyrics keep the lenient
     # defaults. With no lyrics, the plain thresholds apply.
-    in_lyrics = lyrics_mask(hop, len(f0), lyrics) if lyrics else None
+    # 0.5s margin so notes that carry over into short pauses between lyric
+    # lines are still treated as "inside lyrics" (lenient gating).
+    in_lyrics = lyrics_mask(hop, len(f0), lyrics, margin_s=0.5) if lyrics else None
     # Energy gate first: CREPE hallucinates confident pitch on the noise floor
     # (e.g. a piano intro the separator reduced to near-silence), so drop
     # frames whose local RMS is at the floor before trusting its voicing.
