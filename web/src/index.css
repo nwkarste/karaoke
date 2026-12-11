@@ -503,6 +503,34 @@ button.primary:hover:not(:disabled) {
   color: #8b95a5;
 }
 
+/* --- Session QR (host, top-right) --- */
+.session-qr {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px;
+  background: rgba(18, 22, 28, 0.92);
+  border: 1px solid #333a45;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.qr-code {
+  display: block;
+  border-radius: 6px;
+}
+
+.session-qr-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e6e9ef;
+}
+
 /* --- Phone remote (Jackbox-style) --- */
 .phone {
   max-width: 480px;

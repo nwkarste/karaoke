@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Controls } from './components/Controls';
 import { Diagnostics, type DiagnosticsData } from './components/Diagnostics';
 import { EditBar } from './components/EditBar';
+import { QrCode } from './components/QrCode';
 import { PitchStrip } from './components/PitchStrip';
 import { Readout } from './components/Readout';
 import { Score } from './components/Score';
@@ -878,6 +879,16 @@ export default function App() {
 
   return (
     <div className="app">
+      {sessionCode && serverUrl && (
+        <div className="session-qr">
+          <QrCode
+            value={`${serverUrl.replace(/\/+$/, '')}/?code=${sessionCode}#/phone`}
+            size={140}
+            title="Scan to join from a phone"
+          />
+          <div className="session-qr-label">📡 {sessionCode} · scan to join</div>
+        </div>
+      )}
       <header>
         <h1>Karaoke — live pitch</h1>
         <p className="sub">

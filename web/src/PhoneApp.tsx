@@ -71,6 +71,18 @@ export function PhoneApp() {
   // Close the socket on unmount.
   useEffect(() => () => sessionRef.current?.close(), []);
 
+  // Auto-join if the URL carries a ?code= param (e.g. from scanning the QR
+  // code on the host page), so phones don't have to type the code.
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('code');
+    if (c) {
+      setCode(c.toUpperCase());
+      join(c.toUpperCase());
+    }
+    // join is stable for this purpose (reads serverUrl + state setters).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Mobile browsers kill the WebSocket when the tab is backgrounded and may
   // not fire `onclose` on resume. Nudge a reconnect whenever the page becomes
   // visible/focused again (a no-op if the connection is already healthy).
@@ -88,8 +100,8 @@ export function PhoneApp() {
     };
   }, [joinedCode]);
 
-  const join = () => {
-    const c = code.trim().toUpperCase();
+  const join = (explicitCode?: string) => {
+    const c = (explicitCode ?? code).trim().toUpperCase();
     if (!c) return;
     sessionRef.current?.close();
     const s = new Session(c, {
@@ -166,7 +178,7 @@ export function PhoneApp() {
         />
         <button
           className="phone-btn primary"
-          onClick={join}
+          onClick={() => join()}
           disabled={!code.trim()}
         >
           Join
