@@ -31,17 +31,15 @@ import { computeScore, type ScoreBreakdown } from './score';
 import {
   createSong,
   deleteSong,
-  getExtractJob,
   getSong,
   listSongs,
   saveSong,
-  submitExtractJob,
   trackUrl,
-  type ExtractJob,
   type Song,
   type LyricLine,
 } from './api';
 import { AudioTrack } from './audio/track';
+import { useYouTubeJobs } from './hooks/useYouTubeJobs';
 import {
   derivePhoneUrl,
   genSessionCode,
@@ -108,10 +106,7 @@ export default function App() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
-  // YouTube -> reference extraction (same as the phone remote), tucked at the
-  // bottom of the page so it's out of the way during a session.
-  const [ytUrl, setYtUrl] = useState('');
-  const [ytJobs, setYtJobs] = useState<ExtractJob[]>([]);
+
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   // A local copy of the lyrics while editing (null when not editing).
@@ -433,64 +428,18 @@ export default function App() {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [serverUrl]);
 
-  // Submit a YouTube URL for extraction (queued, processed one at a time on
-  // the server). Same flow as the phone remote.
-  const submitYt = useCallback(async () => {
-    const url = ytUrl.trim();
-    if (!url || !serverUrl) return;
-    const placeholder: ExtractJob = {
-      id: '',
-      url,
-      status: 'queued',
-      title: null,
-      artist: null,
-      song_id: null,
-      error: null,
-      created_at: '',
-    };
-    setYtJobs((prev) => [...prev, placeholder]);
-    setYtUrl('');
-    try {
-      const job = await submitExtractJob(serverUrl, url);
-      // Replace the placeholder with the real job (has an id).
-      setYtJobs((prev) => prev.map((j) => (j === placeholder ? job : j)));
-    } catch (e) {
-      setYtJobs((prev) => prev.filter((j) => j !== placeholder));
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [ytUrl, serverUrl]);
-
-  // Poll all active extraction jobs; refresh the song list when one
-  // finishes. Remove finished jobs from the list after 8 s (so the user
-  // can see the result).
-  useEffect(() => {
-    const active = ytJobs.filter(
-      (j) => j.status === 'queued' || j.status === 'processing',
-    );
-    if (active.length === 0 || !serverUrl) return;
-    const t = setInterval(() => {
-      for (const job of active) {
-        getExtractJob(serverUrl, job.id)
-          .then((j) => {
-            setYtJobs((prev) => prev.map((x) => (x.id === j.id ? j : x)));
-            if (j.status === 'done') {
-              listSongs(serverUrl).then(setSongs).catch(() => {});
-              // Remove the finished job after 8 s.
-              setTimeout(() => {
-                setYtJobs((prev) => prev.filter((x) => x.id !== j.id));
-              }, 8000);
-            }
-            if (j.status === 'error') {
-              setTimeout(() => {
-                setYtJobs((prev) => prev.filter((x) => x.id !== j.id));
-              }, 15000);
-            }
-          })
-          .catch(() => {});
-      }
-    }, 3000);
-    return () => clearInterval(t);
-  }, [ytJobs, serverUrl]);
+  // YouTube -> reference extraction (same as the phone remote), tucked at the
+  // bottom of the page so it's out of the way during a session. (Defined
+  // after loadSongs, which it uses to refresh the list on job completion.)
+  // setError is wrapped in a stable callback: the hook's polling effect
+  // depends on these, and a fresh closure per render would re-arm the
+  // interval on every App render.
+  const setErrorStable = useCallback((msg: string) => setError(msg), []);
+  const { ytUrl, setYtUrl, ytJobs, submitYt } = useYouTubeJobs(
+    serverUrl,
+    loadSongs,
+    setErrorStable,
+  );
 
   const loadSong = useCallback(
     (id: string) => {
