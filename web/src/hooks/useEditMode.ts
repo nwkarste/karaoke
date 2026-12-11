@@ -3,7 +3,14 @@
 // the octave slider on top (see the editRef/activeRef computation in App),
 // and a display-space drag is converted back to canonical on the way in
 // (displayNotesToCanonical) so the slider never bakes into the saved song.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { saveSong, type Song, type LyricLine } from '../api';
 import { displayNotesToCanonical } from '../editMode';
 import {
@@ -19,8 +26,12 @@ export interface EditDeps {
   ref: Reference | null;
   /** The octave slider (semis) — display-space drags are undone by it. */
   transpose: number;
-  /** Song position (for addNote / pasteNotes). */
-  pos: number;
+  /**
+   * Song position (for addNote / pasteNotes), as a ref: both are event
+   * handlers, and a stable ref avoids re-creating them every frame (and
+   * breaks the pos -> usePlayback -> activeRef -> useEditMode cycle).
+   */
+  posRef: RefObject<number>;
   /** The canonical lyrics (seeded into the editable copy). */
   lyrics: LyricLine[] | null;
   /** The server song this reference came from (null for a local file). */
@@ -37,7 +48,7 @@ export interface EditDeps {
 export function useEditMode({
   ref,
   transpose,
-  pos,
+  posRef,
   lyrics,
   serverSong,
   serverUrl,
@@ -198,7 +209,7 @@ export function useEditMode({
   const pasteNotes = useCallback(() => {
     if (!editableNotes || !noteClipboard || noteClipboard.length === 0) return;
     const firstStart = noteClipboard[0].start;
-    const offset = pos - firstStart;
+    const offset = posRef.current - firstStart;
     const pasted = noteClipboard.map((n) => ({
       ...n,
       start: n.start + offset,
@@ -209,7 +220,7 @@ export function useEditMode({
     );
     handleGestureEnd();
     setSelected([]);
-  }, [editableNotes, noteClipboard, pos, handleNotesChange, handleGestureEnd]);
+  }, [editableNotes, noteClipboard, posRef, handleNotesChange, handleGestureEnd]);
 
   const handleSelectionChange = useCallback((sel: number[]) => {
     setSelected(sel);
@@ -282,7 +293,7 @@ export function useEditMode({
     setPast((p) => [...p, editableNotes]);
     setFuture([]);
     const midi = 60; // C4 default
-    const start = Math.max(0, Math.min(pos, ref.duration - 0.05));
+    const start = Math.max(0, Math.min(posRef.current, ref.duration - 0.05));
     const note: RefNote = {
       i: editableNotes.length,
       start,
@@ -293,7 +304,7 @@ export function useEditMode({
     };
     setEditableNotes([...editableNotes, note]);
     setSelected([editableNotes.length]);
-  }, [editableNotes, ref, pos]);
+  }, [editableNotes, ref, posRef]);
 
   const deleteNote = useCallback(() => {
     if (!editableNotes || selected.length === 0) return;
