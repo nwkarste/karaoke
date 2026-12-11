@@ -1,4 +1,6 @@
 """Tests for reference JSON round-trip (numpy only, no torch)."""
+import json
+
 import numpy as np
 import pytest
 
@@ -45,4 +47,46 @@ def test_load_bad_version(tmp_path):
     p = tmp_path / "bad.ref.json"
     p.write_text('{"version": 99}')
     with pytest.raises(ValueError):
+        Reference.load(p)
+
+
+def test_load_rejects_frame_length_mismatch(tmp_path):
+    p = tmp_path / "bad.json"
+    p.write_text(json.dumps({
+        "version": 1,
+        "source": "x",
+        "sampleRate": 44100,
+        "frames": {"hop": 0.01, "f0": [440.0], "voice": [0.9, 0.8]},
+        "notes": [],
+        "duration": 0.01,
+    }))
+    with pytest.raises(ValueError, match="length mismatch"):
+        Reference.load(p)
+
+
+def test_load_rejects_bad_note(tmp_path):
+    p = tmp_path / "bad.json"
+    p.write_text(json.dumps({
+        "version": 1,
+        "source": "x",
+        "sampleRate": 44100,
+        "frames": {"hop": 0.01, "f0": [440.0], "voice": [0.9]},
+        "notes": [{"start": 1.0, "end": 0.5, "f0": 440.0, "midi": 69, "name": "A4"}],
+        "duration": 0.01,
+    }))
+    with pytest.raises(ValueError, match="bad note"):
+        Reference.load(p)
+
+
+def test_load_rejects_bad_hop(tmp_path):
+    p = tmp_path / "bad.json"
+    p.write_text(json.dumps({
+        "version": 1,
+        "source": "x",
+        "sampleRate": 44100,
+        "frames": {"hop": 0, "f0": [440.0], "voice": [0.9]},
+        "notes": [],
+        "duration": 0.0,
+    }))
+    with pytest.raises(ValueError, match="frames.hop"):
         Reference.load(p)

@@ -76,24 +76,47 @@ class Reference:
             d = json.loads(p.read_text())
         except (OSError, json.JSONDecodeError) as e:
             raise ValueError(f"cannot read reference file {p}: {e}") from e
+        if not isinstance(d, dict):
+            raise ValueError("reference payload is not an object")
         if d.get("version") != REF_VERSION:
             raise ValueError(f"unsupported reference version: {d.get('version')}")
-        frames = d["frames"]
-        notes = [
-            Note(
-                start=n["start"],
-                end=n["end"],
-                f0=n["f0"],
-                midi=n["midi"],
-                name=n["name"],
+        frames = d.get("frames")
+        if not isinstance(frames, dict):
+            raise ValueError("missing frames")
+        hop = frames.get("hop")
+        if not isinstance(hop, (int, float)) or not hop > 0:
+            raise ValueError("bad frames.hop")
+        f0_list = frames.get("f0")
+        voice = frames.get("voice")
+        if not isinstance(f0_list, list) or not isinstance(voice, list):
+            raise ValueError("frames.f0 / frames.voice must be lists")
+        if len(f0_list) != len(voice):
+            raise ValueError("frames.f0 / frames.voice length mismatch")
+        notes = []
+        for i, n in enumerate(d.get("notes") or []):
+            try:
+                start = float(n["start"])
+                end = float(n["end"])
+                note_f0 = float(n["f0"])
+                midi = int(n["midi"])
+                name = str(n["name"])
+            except (KeyError, TypeError, ValueError) as e:
+                raise ValueError(f"bad note {i}: {e}") from e
+            if end <= start or note_f0 <= 0:
+                raise ValueError(f"bad note {i}")
+            notes.append(
+                Note(start=start, end=end, f0=note_f0, midi=midi, name=name)
             )
-            for n in d.get("notes", [])
-        ]
+        try:
+            source = str(d["source"])
+            sample_rate = int(d["sampleRate"])
+        except (KeyError, TypeError, ValueError) as e:
+            raise ValueError(f"bad metadata: {e}") from e
         return cls(
-            source=d["source"],
-            sample_rate=d["sampleRate"],
-            f0=np.asarray(frames["f0"], dtype=np.float64),
-            voice=np.asarray(frames["voice"], dtype=np.float64),
-            hop=float(frames["hop"]),
+            source=source,
+            sample_rate=sample_rate,
+            f0=np.asarray(f0_list, dtype=np.float64),
+            voice=np.asarray(voice, dtype=np.float64),
+            hop=float(hop),
             notes=notes,
         )
