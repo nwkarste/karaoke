@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from karaoke.yt_extract import (
+    _JOB_RETENTION_S,
     MAX_DURATION_S,
     ExtractJob,
     YouTubeExtractor,
@@ -104,3 +105,23 @@ def test_submit_queues_a_valid_url():
     # The worker thread picks the job up in the background (and marks it an
     # error, since there's no real yt-dlp target here) — that's fine; this
     # test only checks that the job was queued and is tracked.
+
+
+def test_finished_jobs_are_pruned_after_retention():
+    import time
+
+    ext = YouTubeExtractor(":memory:")
+    job = ext.jobs["old"] = ExtractJob(id="old", url="https://youtube.com/watch?v=abc123")
+    job.status = "done"
+    job.finished_at = time.time() - _JOB_RETENTION_S - 1
+    fresh = ext.jobs["new"] = ExtractJob(id="new", url="https://youtube.com/watch?v=def456")
+    fresh.status = "done"
+    fresh.finished_at = time.time()  # within the retention window
+
+    ext._prune_finished()
+    assert "old" not in ext.jobs
+    assert ext.get("new") is fresh
+    # Active jobs are never pruned (no finished_at).
+    active = ext.jobs["act"] = ExtractJob(id="act", url="https://youtube.com/watch?v=ghi789")
+    ext._prune_finished()
+    assert ext.get("act") is active

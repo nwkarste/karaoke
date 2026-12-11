@@ -41,6 +41,10 @@ _YT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Finished jobs are kept this long for polling clients, then pruned (the
+# jobs dict would otherwise grow without bound in a long-lived server).
+_JOB_RETENTION_S = 86400.0  # 24 h
+
 
 def is_youtube_url(url: str) -> bool:
     """True if ``url`` looks like a YouTube URL (the sanitization gate)."""
@@ -80,6 +84,8 @@ class ExtractJob:
     song_id: str | None = None
     error: str | None = None
     created_at: str = field(default_factory=_now_iso)
+    # Set when the job leaves "processing" (internal; not serialized).
+    finished_at: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -206,14 +212,29 @@ class YouTubeExtractor:
         return self.jobs.get(job_id)
 
     def list_jobs(self) -> list[ExtractJob]:
+        self._prune_finished()
         return sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)
+
+    def _prune_finished(self) -> None:
+        """Drop finished jobs older than the retention window."""
+        now = time.time()
+        stale = [
+            jid
+            for jid, j in self.jobs.items()
+            if j.finished_at is not None and now - j.finished_at > _JOB_RETENTION_S
+        ]
+        for jid in stale:
+            del self.jobs[jid]
 
     def _worker(self) -> None:
         while True:
+            self._prune_finished()
             job_id = self._queue.get()
             job = self.jobs.get(job_id)
             if job is not None:
                 self._process(job)
+                if job.finished_at is None:
+                    job.finished_at = time.time()
 
     def _process(self, job: ExtractJob) -> None:
         # Lazy imports avoid a circular import with server.py.
