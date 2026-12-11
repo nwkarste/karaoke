@@ -6,13 +6,24 @@ track from a song and save it as a `reference.json` for the live app
 
 ## Setup
 
+Requires **Python 3.10–3.12** (newer releases lack wheels for `numba`/
+`hmmlearn` and fail to build from source).
+
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -e ".[extract,plot,dev]"
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install "setuptools<81"
+pip install --no-build-isolation -e ".[extract,plot,dev]"
 ```
 
-(`torch` + `demucs` + `crepe` are the heavy bits; first `crepe` run
-downloads its model to `~/.cache/crepe`.)
+(`torch` + `tensorflow` + `demucs` + `crepe` are the heavy bits; demucs
+downloads its weights from HuggingFace on first use.)
+
+> **Why the setuptools pin + `--no-build-isolation`?** `crepe` ships a
+> legacy `setup.py` that imports `pkg_resources`, which recent setuptools
+> (≥81) no longer ships. Without the pin, pip's build isolation fetches
+> the latest setuptools and the `crepe` build fails with
+> `ModuleNotFoundError: No module named 'pkg_resources'`.
 
 ## Usage
 

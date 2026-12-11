@@ -1,7 +1,10 @@
 """Note segmentation from a per-frame f0 track."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from .refio import Note
 
@@ -66,6 +69,38 @@ def _merge_short_spans(
     return out
 
 
+def _runs(mask: np.ndarray) -> Iterator[tuple[int, int]]:
+    """Yield (start, end) spans of contiguous True runs in mask."""
+    start = None
+    for t, v in enumerate(mask):
+        if v and start is None:
+            start = t
+        elif not v and start is not None:
+            yield start, t
+            start = None
+    if start is not None:
+        yield start, len(mask)
+
+
+def _smooth_for_segmentation(f0: np.ndarray, k: int) -> np.ndarray:
+    """Median-filter f0 to remove vibrato, per voiced run.
+
+    Only interior frames (more than k//2 away from a run boundary) are
+    smoothed, with a true centered median. Boundary frames stay raw so
+    note attacks/releases and track edges are not smeared into a false
+    plateau (which a padded median filter would create).
+    """
+    out = f0.copy()
+    half = k // 2
+    for s, e in _runs(f0 > 0):
+        run_len = e - s
+        if run_len <= k:
+            continue
+        windows = sliding_window_view(f0[s:e], k)
+        out[s + half : e - half] = np.median(windows, axis=1)
+    return out
+
+
 def _to_note(s: int, e: int, f0: np.ndarray, hop: float) -> Note:
     med = float(np.median(f0[s:e]))
     midi = hz_to_midi(med)
@@ -75,18 +110,30 @@ def _to_note(s: int, e: int, f0: np.ndarray, hop: float) -> Note:
 def segment_notes(
     f0: np.ndarray,
     hop: float,
-    cents_threshold: float = 25.0,
+    cents_threshold: float = 75.0,
     min_frames: int = 3,
+    smooth_frames: int = 15,
 ) -> list[Note]:
     """Group a per-frame f0 track into melody notes.
+
+    The track is first median-filtered over ~`smooth_frames` (≈150 ms at the
+    default 10 ms hop) so vibrato — typically 5–7 Hz and up to ~100 cents
+    deep — does not fragment sustained notes. A split then requires the
+    smoothed pitch to deviate beyond `cents_threshold` from the note's
+    running median. Note f0 values are computed from the un-smoothed frames
+    (the median is robust to vibrato). Frames near note boundaries stay raw
+    (see _smooth_for_segmentation).
 
     Args:
         f0: Hz per frame; 0 = unvoiced.
         hop: seconds per frame.
-        cents_threshold: max deviation (cents) from a note's running median
-            before a new note starts.
-        min_frames: shorter spans are merged into the previous note.
+        cents_threshold: max deviation (cents) before a new note starts.
+            Vibrato peaks reach ~60–100 cents; real melodic intervals are a
+            semitone (100 cents) or more. 75 sits between the two.
+        min_frames: shorter spans are dropped/merged (see _merge_short_spans).
+        smooth_frames: median kernel for vibrato removal before splitting.
     """
-    spans = _find_spans(f0, cents_threshold)
+    seg = _smooth_for_segmentation(f0, smooth_frames)
+    spans = _find_spans(seg, cents_threshold)
     spans = _merge_short_spans(spans, min_frames)
     return [_to_note(s, e, f0, hop) for s, e in spans]

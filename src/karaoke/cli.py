@@ -17,14 +17,23 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         return 1
 
     out = Path(args.out) if args.out else song.with_suffix(".ref.json")
-    ref = extract(
-        song,
-        model=args.model,
-        voicing_threshold=args.voicing,
-        separate=not args.no_separate,
-        save_vocals=args.vocals_out,
-        on_progress=print,
-    )
+    try:
+        ref = extract(
+            song,
+            model=args.model,
+            voicing_threshold=args.voicing,
+            separate=not args.no_separate,
+            save_vocals=args.vocals_out,
+            on_progress=print,
+        )
+    except ModuleNotFoundError as e:
+        missing = e.name or "a required module"
+        print(
+            f"error: missing module '{missing}'. "
+            "Install the extraction dependencies with: pip install 'karaoke[extract]'",
+            file=sys.stderr,
+        )
+        return 1
     ref.save(out)
     print(f"wrote {out}  ({len(ref.notes)} notes, {ref.duration:.1f}s)")
 

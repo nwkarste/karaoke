@@ -56,6 +56,17 @@ def test_empty_and_all_unvoiced():
     assert segment_notes(np.zeros(100), HOP) == []
 
 
+def test_vibrato_does_not_fragment_note():
+    # Regression: 1 s of sustained A4 with 6 Hz, +/-60 cent vibrato must
+    # stay a single note (previously split into ~23 fragments <= 80 ms).
+    t = np.arange(100) * HOP
+    f0 = 440.0 * 2 ** (60.0 * np.sin(2 * np.pi * 6.0 * t) / 1200.0)
+    notes = segment_notes(f0, HOP)
+    assert len(notes) == 1
+    assert notes[0].end - notes[0].start > 0.9
+    assert abs(notes[0].f0 - 440.0) < 5.0
+
+
 def test_midi_conversion():
     assert hz_to_midi(440.0) == 69
     assert hz_to_midi(261.63) == 60  # C4
