@@ -159,8 +159,35 @@ Jackbox shares a game between a console and players' phones.
 - The main page also shows the queue ("Up next") and a **Skip** button; the
   first song you queue becomes the current one, the rest line up behind it.
 
-No new server flags are needed — sessions ride on the existing
-`karaoke serve` process.
+### Serving the host and phones over the LAN
+
+The **host** (singer's machine) needs **HTTPS** to use the microphone —
+browsers block `getUserMedia` on a non-`localhost` origin. But **phones reject
+self-signed certificates** (there's no easy "proceed anyway"), and they don't
+need a secure context (no mic). `karaoke serve` handles both at once with
+`--https-port`: it runs one server (one event loop, so all session state is
+shared) and puts two lightweight proxies in front — plain **HTTP** for phones
+and **HTTPS** for the host.
+
+```sh
+# on the server machine (use its LAN IP)
+openssl req -x509 -newkey rsa:2048 -keyout karaoke.key -out karaoke.cert \
+  -days 365 -nodes -subj "/CN=<ip>" -addext "subjectAltName=IP:<ip>"
+
+karaoke serve --db karaoke.db --host 0.0.0.0 \
+  --port 8000 --https-port 8443 \
+  --ssl-certfile karaoke.cert --ssl-keyfile karaoke.key
+```
+
+Then:
+- **Host** opens `https://<ip>:8443/` → microphone works.
+- **Phones** open `http://<ip>:8000/#/phone` → no certificate, no warning.
+
+Both reach the same server, so the session (queue, play/pause) is shared. The
+server must be reachable from the host and the phones on your LAN (bind
+`0.0.0.0`, open the firewall for both ports). Without `--https-port`, the
+server is a single listener (plain HTTP, or HTTPS if only `--ssl-certfile` is
+given).
 
 ## Library use
 

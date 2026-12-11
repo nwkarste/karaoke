@@ -90,6 +90,93 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve_dual(uvicorn, app, args: argparse.Namespace) -> int:
+    """Serve the app on BOTH plain HTTP (phones) and HTTPS (host/mic).
+
+    A single uvicorn server (one event loop, so all session state is shared)
+    runs on an internal localhost port. Two lightweight TCP proxies sit in
+    front: a plain-HTTP one (phones, no cert) and a TLS-terminating one
+    (host, mic). Both forward bytes to the internal server, so phones and the
+    host reach the same session state.
+    """
+    import asyncio
+    import contextlib
+    import socket
+    import ssl
+    import threading
+
+    # A free internal port for the real (single-loop) uvicorn server.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        internal_port = probe.getsockname()[1]
+    internal_host = "127.0.0.1"
+
+    ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_ctx.load_cert_chain(args.ssl_certfile, args.ssl_keyfile)
+
+    # The real server, in its own thread + loop (owns all session state).
+    uv_thread = threading.Thread(
+        target=uvicorn.run,
+        kwargs={
+            "app": app,
+            "host": internal_host,
+            "port": internal_port,
+            "log_level": "warning",
+        },
+        daemon=True,
+    )
+    uv_thread.start()
+
+    async def bridge(src, dst) -> None:
+        with contextlib.suppress(Exception):
+            while True:
+                data = await src.read(65536)
+                if not data:
+                    break
+                dst.write(data)
+                await dst.drain()
+        with contextlib.suppress(Exception):
+            dst.close()
+
+    async def handle(client_reader, client_writer) -> None:
+        internal_reader, internal_writer = await asyncio.open_connection(
+            internal_host, internal_port
+        )
+        try:
+            await asyncio.gather(
+                bridge(client_reader, internal_writer),
+                bridge(internal_reader, client_writer),
+            )
+        finally:
+            for w in (client_writer, internal_writer):
+                with contextlib.suppress(Exception):
+                    w.close()
+
+    async def run_proxies() -> None:
+        http_srv = await asyncio.start_server(
+            lambda r, w: handle(r, w), args.host, args.port
+        )
+        https_srv = await asyncio.start_server(
+            lambda r, w: handle(r, w), args.host, args.https_port, ssl=ssl_ctx
+        )
+        print(
+            f"phones: http://{args.host}:{args.port}   "
+            f"host: https://{args.host}:{args.https_port}"
+        )
+        print(f"(uvicorn internal on {internal_host}:{internal_port})")
+        try:
+            await asyncio.gather(
+                http_srv.serve_forever(), https_srv.serve_forever()
+            )
+        finally:
+            http_srv.close()
+            https_srv.close()
+
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(run_proxies())
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .server import create_app, init_db
 
@@ -105,6 +192,16 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     init_db(args.db)
     app = create_app(args.db)
+
+    if args.https_port is not None:
+        if not (args.ssl_certfile and args.ssl_keyfile):
+            print(
+                "error: --https-port requires --ssl-certfile and --ssl-keyfile",
+                file=sys.stderr,
+            )
+            return 1
+        return _serve_dual(uvicorn, app, args)
+
     scheme = "https" if args.ssl_certfile else "http"
     print(
         f"serving karaoke references on {scheme}://{args.host}:{args.port} "
@@ -207,6 +304,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     sv.add_argument("--db", default="karaoke.db", help="SQLite database path")
     sv.add_argument("--host", default="127.0.0.1", help="bind address")
     sv.add_argument("--port", type=int, default=8000, help="bind port")
+    sv.add_argument(
+        "--https-port",
+        type=int,
+        default=None,
+        help="Also serve HTTPS on this port (for the host/mic) while --port "
+        "stays plain HTTP (for phones, which reject self-signed certs). "
+        "Requires --ssl-certfile and --ssl-keyfile. Both listeners share the "
+        "same session state.",
+    )
     sv.add_argument(
         "--ssl-certfile",
         default=None,
