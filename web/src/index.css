@@ -194,6 +194,14 @@ button.primary:hover:not(:disabled) {
   color: #fbbf24;
 }
 
+.score-upnext {
+  flex: 1 1 100%;
+  text-align: center;
+  color: #6fe0b0;
+  font-size: 14px;
+  padding-top: 2px;
+}
+
 .score .cell {
   flex: 1;
   background: #141a23;

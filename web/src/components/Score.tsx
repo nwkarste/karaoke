@@ -3,6 +3,8 @@ import { scoreToStars, type ScoreBreakdown } from '../score';
 interface Props {
   score: ScoreBreakdown | null;
   finished: boolean;
+  /** Title of the next queued song, shown on the end screen (auto-advance). */
+  upNext?: string | null;
 }
 
 /** Color band for a 0-100 sub-score. */
@@ -17,7 +19,7 @@ function starRow(n: number): string {
 
 /** Final score for a singing pass: timing + pitch, with a detail line. When
  * `finished`, shows a noraebang-style end screen with a star rating. */
-export function Score({ score, finished }: Props) {
+export function Score({ score, finished, upNext }: Props) {
   if (!score) return null;
   const rating = scoreToStars(score.overall);
   return (
@@ -28,6 +30,9 @@ export function Score({ score, finished }: Props) {
             {starRow(rating)}
           </span>
         </div>
+      )}
+      {finished && upNext && (
+        <div className="score-upnext">Up next: {upNext}</div>
       )}
       <div className="cell overall">
         <div className="label">{finished ? 'final score' : 'score'}</div>

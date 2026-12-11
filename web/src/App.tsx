@@ -989,6 +989,27 @@ export default function App() {
     if (sessionRef.current) sessionRef.current.send('queue', id);
   }, []);
 
+  // Auto-advance: when a song ends with something queued, show the final
+  // score briefly, then start the next song. The server's session is still
+  // "playing" (the track ending only updates local state), so skip promotes
+  // the next song and the reconciler starts it.
+  useEffect(() => {
+    if (!finished) return;
+    const queue = sessionState?.queue ?? [];
+    if (queue.length === 0) return;
+    const timer = window.setTimeout(() => {
+      doSkip();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [finished, sessionState, doSkip]);
+
+  // The title of the next queued song, for the end screen's "Up next" line.
+  const upNextTitle = useMemo(() => {
+    const q = sessionState?.queue ?? [];
+    if (q.length === 0) return null;
+    return songs.find((s) => s.id === q[0])?.title ?? null;
+  }, [sessionState, songs]);
+
   // Start a 3-second countdown, then play from song position `from`.
   const startCountdown = useCallback(
     (from: number) => {
@@ -1194,7 +1215,7 @@ export default function App() {
         />
       )}
       <Readout refNote={refNote} latest={latest} now={pos} />
-      <Score score={score} finished={finished} />
+      <Score score={score} finished={finished} upNext={upNextTitle} />
       {showDiag && <Diagnostics d={diag} />}
       <div className="yt-add">
         <input
