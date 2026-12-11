@@ -13,10 +13,9 @@ from pathlib import Path
 def _generate_lyrics(song: Path) -> list[dict] | None:
     """Generate timestamped lyrics for `song` (faster-whisper).
 
-    Runs Whisper on the ORIGINAL mix (not the vocal stem — the stem is noisy
-    from the Demucs separation and Whisper is non-deterministic on it).
-    Instrumental hallucinations are filtered in transcribe() (placeholder
-    lines, over-long lines, punctuation-only lines, and repeated lines).
+    Runs Whisper on the ORIGINAL mix with temperature=0.0 (deterministic,
+    no fallback). Instrumental hallucinations are filtered in transcribe()
+    (placeholder lines, over-long lines, punctuation-only lines).
 
     Returns the list of {start, end, text} lines, or None on any failure
     (lyrics are optional — a failure is not fatal).

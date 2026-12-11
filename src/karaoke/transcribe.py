@@ -11,6 +11,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 # Lines Whisper emits for instrumental sections (no vocals). These are not
 # real lyrics — they must not drive the lyrics-aware note gating (which would
 # treat the instrumental as "sung" and skip the strict gating) nor appear in
@@ -41,14 +43,16 @@ def _normalize_lyric(text: str) -> str:
 
 
 def transcribe(
-    path: str | Path,
+    path: str | Path | np.ndarray,
     model_size: str | None = None,
     language: str | None = None,
 ) -> list[dict[str, Any]]:
     """Transcribe ``path`` into timestamped lyric lines.
 
     Args:
-        path: Audio file (mp3/wav/...).
+        path: Audio file (mp3/wav/...) or an in-memory numpy array (e.g. a
+            Demucs vocal stem). Passing the vocal stem (not the full mix)
+            avoids Whisper hallucinating lyrics over instrumental sections.
         model_size: Whisper model size (``tiny``/``base``/``small``/
             ``medium``/``large``). Defaults to ``$KARAOKE_WHISPER_MODEL`` or
             ``"medium"``.
@@ -68,8 +72,9 @@ def transcribe(
     # temperatures when the result looks low-confidence. On noisy/instrumental
     # audio the fallback produces hallucinated lyrics (e.g. "Little Love
     # Tonight" over an intro); a single 0.0 keeps decoding deterministic.
+    audio = path if isinstance(path, np.ndarray) else str(path)
     segments, _info = model.transcribe(
-        str(path), language=language, temperature=0.0
+        audio, language=language, temperature=0.0
     )
     lyrics: list[dict[str, Any]] = []
     for seg in segments:

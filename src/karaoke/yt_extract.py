@@ -231,9 +231,9 @@ class YouTubeExtractor:
             _ytdlp("-x", "--audio-format", "mp3", "-o", mp3_path, job.url)
             log.info("job %s: mp3 ready (%s)", job.id, mp3_path)
             # 4. generate the timestamped lyrics from the original mix
-            #    (faster-whisper). Instrumental hallucinations are filtered
-            #    in transcribe(). Lyrics are optional — a failure is not an
-            #    error for the job.
+            #    (faster-whisper, temperature=0.0). Instrumental
+            #    hallucinations are filtered in transcribe(). Lyrics are
+            #    optional — a failure is not an error for the job.
             log.info("job %s: [4/6] generating lyrics (faster-whisper)…", job.id)
             lyrics = _generate_lyrics(mp3_path) if mp3_path else None
             log.info(
