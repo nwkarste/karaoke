@@ -141,13 +141,15 @@ export function PitchStrip({
     return computeView(now, ref);
   }, [ref, now, editing, viewT0]);
 
-  // Scroll wheel -> horizontal scroll, in edit mode only. Sets a manual
-  // viewT0 (pausing the playhead-follow); vertical wheel delta maps to a time
-  // shift along the (fixed-span) edit window.
+  // Scroll wheel -> horizontal scroll, in edit mode only, and only while the
+  // Shift key is held. Sets a manual viewT0 (pausing the playhead-follow);
+  // vertical wheel delta maps to a time shift along the (fixed-span) edit
+  // window. Without Shift the wheel is left alone (normal page scroll).
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !editing || !ref) return;
     const onWheel = (e: WheelEvent) => {
+      if (!e.shiftKey) return;
       e.preventDefault();
       const dt = (e.deltaY * EDIT_SPAN) / W;
       setViewT0((prev) => {
