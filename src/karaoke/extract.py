@@ -78,7 +78,6 @@ def extract(
     Returns:
         A Reference with per-frame f0 and segmented notes.
     """
-    import librosa
     import soundfile as sf
 
     path = Path(path)
@@ -88,11 +87,9 @@ def extract(
     def progress(msg: str) -> None:
         on_progress(msg)
 
-    # 1. load & resample
-    y, _ = librosa.load(str(path), sr=44100, mono=True)
-    progress(f"loaded {path.name} ({len(y) / 44100:.1f}s @ 44.1 kHz)")
-
-    # 2. vocal separation
+    # 1+2. vocal separation (Demucs decodes the file itself), or a plain
+    #    load + resample when NOT separating. Loading here too when
+    #    separating would waste a full decode + resample of the song.
     instrumental: np.ndarray | None = None
     if separate:
         from .separate import separate_stems
@@ -100,6 +97,10 @@ def extract(
         progress("separating vocals (demucs) — the slow step…")
         vocals, instrumental, sr = separate_stems(str(path))
     else:
+        import librosa
+
+        y, _ = librosa.load(str(path), sr=44100, mono=True)
+        progress(f"loaded {path.name} ({len(y) / 44100:.1f}s @ 44.1 kHz)")
         vocals, instrumental, sr = y, None, 44100
 
     if save_vocals is not None:
