@@ -27,11 +27,9 @@ function fmt(t: number): string {
 }
 
 function transposeLabel(semis: number): string {
-  if (semis === 0) return '0';
-  const mag = Math.abs(semis);
-  const dir = semis > 0 ? 'up' : 'down';
-  if (mag === 12) return `octave ${dir}`;
-  return `${semis > 0 ? '+' : '−'}${mag}`;
+  const oct = semis / 12;
+  if (oct === 0) return '0';
+  return `${oct > 0 ? '+' : ''}${oct} oct`;
 }
 
 export function Controls({
@@ -86,12 +84,12 @@ export function Controls({
           Diagnostics
         </label>
         <label className="transpose">
-          Key
+          Octave
           <input
             type="range"
             min={-12}
             max={12}
-            step={1}
+            step={12}
             value={transpose}
             onChange={(e) => onTranspose(parseInt(e.target.value, 10))}
           />
