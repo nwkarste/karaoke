@@ -403,9 +403,12 @@ export function usePlayback({
   }, [stop, play]);
 
   // Seek: jump to song position t; if playing, rebase the clock so the
-  // playhead follows the slider.
+  // playhead follows the slider. A rewind drops the sung line (and the
+  // points behind it, for scoring) drawn after the new position, so the
+  // strip reflects only the pass so far.
   const seek = useCallback(
     (t: number) => {
+      const rewinding = t < posRef.current;
       const track = trackRef.current;
       if (track?.ready) {
         track.seek(t - offsetRef.current);
@@ -413,9 +416,16 @@ export function usePlayback({
         const cap = captureRef.current;
         if (cap) clockRef.current = { captureTime: cap.time, song: t };
       }
+      if (rewinding) {
+        pointsRef.current = pointsRef.current.filter((p) => p.t <= t);
+        scorePointsRef.current = scorePointsRef.current.filter((p) => p.t <= t);
+        setLatest(null);
+        lastScoreDiagRef.current = null;
+        if (finished) setFinished(false);
+      }
       setPos(t);
     },
-    [],
+    [finished],
   );
 
   // Jump to the start. If the song has finished, restart means play it again

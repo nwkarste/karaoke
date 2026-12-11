@@ -248,8 +248,12 @@ class YouTubeExtractor:
             log.info("job %s: [1/6] fetching metadata…", job.id)
             info = _get_info(job.url)
             # 2. duration gate (<= 10 minutes).
-            duration = float(info.get("duration") or 0.0)
-            if duration > MAX_DURATION_S:
+            raw_duration = info.get("duration")
+            try:
+                duration = float(raw_duration) if raw_duration else None
+            except (TypeError, ValueError):
+                duration = None
+            if duration is not None and duration > MAX_DURATION_S:
                 job.status = "error"
                 job.error = (
                     f"video is {duration:.0f}s; only videos up to "
@@ -260,8 +264,9 @@ class YouTubeExtractor:
             job.title = info.get("title")
             job.artist = info.get("uploader") or info.get("channel")
             log.info(
-                "job %s: [2/6] metadata ok — %r by %r (%.0fs)",
-                job.id, job.title, job.artist, duration,
+                "job %s: [2/6] metadata ok — %r by %r (%s)",
+                job.id, job.title, job.artist,
+                f"{duration:.0f}s" if duration is not None else "duration unknown",
             )
             # 3. download + convert to mp3.
             mp3_path = str(self.workdir / f"{job.id}.mp3")
