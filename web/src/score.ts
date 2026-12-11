@@ -119,8 +119,10 @@ function coveredTime(
 /**
  * Score a singing pass against a reference.
  *
- * `points` must be sorted by `t` (song position, seconds). The app guarantees
- * this; it is the mic-captured pitch history for the session.
+ * `points` is the mic-captured pitch history for the session. It is sorted by
+ * `t` internally: a track seek/reload can jump the clock backwards, leaving
+ * points out of order, which would stall the two-pointer sweep below and score
+ * 0 coverage even when the singer was on time.
  */
 export function computeScore(
   ref: Reference,
@@ -136,6 +138,9 @@ export function computeScore(
   } = params;
   const notes = ref.notes;
   const half = pointSpan / 2;
+  // Sort a copy by time so the sweep below is robust to out-of-order points
+  // (the input is left unmutated).
+  const pts = [...points].sort((a, b) => a.t - b.t);
 
   // --- Timing: covered fraction of each note's duration ---------------------
   let totalCovered = 0;
@@ -148,10 +153,10 @@ export function computeScore(
     totalNoteTime += dur;
     const loT = n.start - half;
     const hiT = n.end + half;
-    while (pIdx < points.length && points[pIdx].t < loT) pIdx++;
+    while (pIdx < pts.length && pts[pIdx].t < loT) pIdx++;
     const times: number[] = [];
-    for (let i = pIdx; i < points.length && points[i].t <= hiT; i++) {
-      times.push(points[i].t);
+    for (let i = pIdx; i < pts.length && pts[i].t <= hiT; i++) {
+      times.push(pts[i].t);
     }
     const cov = coveredTime(times, n.start, n.end, pointSpan);
     totalCovered += cov;
@@ -162,7 +167,7 @@ export function computeScore(
   // --- Pitch: mean absolute cent deviation over points that land on a note --
   let centSum = 0;
   let pointsScored = 0;
-  for (const p of points) {
+  for (const p of pts) {
     const note = noteAt(ref, p.t);
     if (!note) continue;
     centSum += octaveInsensitive

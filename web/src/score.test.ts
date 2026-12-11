@@ -138,6 +138,28 @@ function points(
   );
 }
 
+// E2: out-of-order points (a track seek/reload can jump the clock backwards)
+//     must not stall the two-pointer sweep — coverage should still be high.
+{
+  const ref = makeRef([
+    [0, 1, C4],
+    [1, 2, E4],
+  ]);
+  // Points that cover both notes, but deliberately out of order: a late point
+  // (t≈2) is placed first, simulating the clock jumping backwards.
+  const inOrder = points([[0, 1, C4], [1, 2, E4]]);
+  const shuffled: PitchPoint[] = [
+    inOrder[inOrder.length - 1],
+    ...inOrder.slice(0, -1),
+  ];
+  const s = computeScore(ref, shuffled);
+  check(
+    s.coverage > 95,
+    `E2 out-of-order points still score coverage (got ${s.coverage.toFixed(0)})`,
+  );
+  check(s.notesSung === 2, `E2 both notes sung despite shuffle (got ${s.notesSung})`);
+}
+
 // F: a consistent 25-cent sharp bias -> high but not perfect pitch score.
 {
   const ref = makeRef([[0, 2, C4]]);
