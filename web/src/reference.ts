@@ -1,0 +1,144 @@
+// The reference.json contract (produced by the Python extractor).
+
+export interface RefNote {
+  i: number;
+  start: number;
+  end: number;
+  f0: number;
+  midi: number;
+  name: string;
+}
+
+export interface RefFrames {
+  hop: number;
+  f0: number[];
+  voice: number[];
+}
+
+export interface Reference {
+  version: number;
+  source: string;
+  sampleRate: number;
+  frames: RefFrames;
+  notes: RefNote[];
+  duration: number;
+}
+
+export class ReferenceError extends Error {}
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+export function midiToName(midi: number): string {
+  return NOTE_NAMES[((midi % 12) + 12) % 12] + String(Math.floor(midi / 12) - 1);
+}
+
+export function hzToMidiFloat(hz: number): number {
+  return 69 + 12 * Math.log2(hz / 440);
+}
+
+export function hzToMidi(hz: number): number {
+  return Math.round(hzToMidiFloat(hz));
+}
+
+/** Parse + validate an untrusted reference.json payload. */
+export function validateReference(d: unknown): Reference {
+  if (typeof d !== 'object' || d === null) throw new ReferenceError('not an object');
+  const o = d as Record<string, unknown>;
+  if (o.version !== 1) throw new ReferenceError(`unsupported version: ${String(o.version)}`);
+
+  const frames = o.frames as Record<string, unknown> | undefined;
+  if (typeof frames !== 'object' || frames === null) throw new ReferenceError('missing frames');
+  const hop = frames.hop;
+  if (typeof hop !== 'number' || !(hop > 0)) throw new ReferenceError('bad frames.hop');
+  const f0 = frames.f0;
+  const voice = frames.voice;
+  if (!Array.isArray(f0) || !Array.isArray(voice) || f0.length !== voice.length) {
+    throw new ReferenceError('frames.f0 / frames.voice length mismatch');
+  }
+
+  const notes = o.notes;
+  if (!Array.isArray(notes)) throw new ReferenceError('missing notes');
+  for (const n of notes as RefNote[]) {
+    if (
+      typeof n.start !== 'number' ||
+      typeof n.end !== 'number' ||
+      n.end <= n.start ||
+      typeof n.f0 !== 'number' ||
+      !(n.f0 > 0)
+    ) {
+      throw new ReferenceError(`bad note ${n.i ?? '?'}`);
+    }
+  }
+
+  const duration = o.duration;
+  if (typeof duration !== 'number' || !(duration > 0)) throw new ReferenceError('bad duration');
+
+  return {
+    version: 1,
+    source: typeof o.source === 'string' ? o.source : 'unknown',
+    sampleRate: typeof o.sampleRate === 'number' ? o.sampleRate : 44100,
+    frames: { hop, f0: f0 as number[], voice: voice as number[] },
+    notes: (notes as RefNote[]).slice().sort((a, b) => a.start - b.start),
+    duration,
+  };
+}
+
+export async function loadReferenceFile(file: File): Promise<Reference> {
+  const text = await file.text();
+  let d: unknown;
+  try {
+    d = JSON.parse(text);
+  } catch {
+    throw new ReferenceError('not valid JSON');
+  }
+  return validateReference(d);
+}
+
+/** The note sounding at time t (notes are sorted, non-overlapping). */
+export function noteAt(ref: Reference, t: number): RefNote | null {
+  const notes = ref.notes;
+  let lo = 0;
+  let hi = notes.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const n = notes[mid];
+    if (n.end <= t) lo = mid + 1;
+    else if (n.start > t) hi = mid - 1;
+    else return n;
+  }
+  return null;
+}
+
+/** A small built-in phrase so the app is usable without a reference file. */
+export function demoReference(): Reference {
+  const spec: Array<[number, number, number]> = [
+    [261.63, 0.0, 2.0], // C4
+    [329.63, 2.2, 3.2], // E4
+    [392.0, 3.4, 4.4], // G4
+    [329.63, 4.6, 5.6], // E4
+    [261.63, 5.8, 8.0], // C4 held
+  ];
+  const hop = 0.01;
+  const duration = 8.0;
+  const n = Math.round(duration / hop);
+  const f0 = new Array<number>(n).fill(0);
+  const voice = new Array<number>(n).fill(0);
+  const notes: RefNote[] = spec.map(([freq, start, end], i) => {
+    const a = Math.round(start / hop);
+    const b = Math.min(n, Math.round(end / hop));
+    for (let t = a; t < b; t++) {
+      f0[t] = freq;
+      voice[t] = 1;
+    }
+    const midi = hzToMidi(freq);
+    return { i, start, end, f0: freq, midi, name: midiToName(midi) };
+  });
+  return {
+    version: 1,
+    source: 'demo',
+    sampleRate: 48000,
+    frames: { hop, f0, voice },
+    notes,
+    duration,
+  };
+}

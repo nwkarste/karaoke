@@ -263,9 +263,10 @@ app shouldn't score).
 ## 8. Milestones
 
 - **M0 — extraction CLI** (Python): `mp3 → ref.json`, matplotlib
-  pitch-curve preview. *Proves Part 1 end to end.* (1–2 days)
-- **M1 — live pitch display** (web): mic → pYIN → pitch strip with the
-  reference curve, **no video**. *Proves the audio chain + feel.* (2–4 days)
+  pitch-curve preview. *Proves Part 1 end to end.* (1–2 days) — **done**
+- **M1 — live pitch display** (web): mic → pitch detector → pitch strip with
+  the reference curve, **no video**. *Proves the audio chain + feel.*
+  (2–4 days) — **done** (NSDF/McLeod detector in `web/`; see its README)
 - **M2 — sync + scoring**: YouTube clock, offset slider, local-window
   alignment, live cents meter + score. *The product.* (1–2 weeks)
 - **M3 — polish**: auto-sync, auto octave, streaming DTW, reference

@@ -1,8 +1,12 @@
 # karaoke
 
-Karaoke pitch-reference tooling. **M0** (this): extract the vocal pitch
-track from a song and save it as a `reference.json` for the live app
-(see [DESIGN.md](DESIGN.md)).
+Karaoke pitch tooling (see [DESIGN.md](DESIGN.md)):
+
+- **M0 — extractor** (Python): extract the vocal pitch track from a song and
+  save it as a `reference.json`.
+- **M1 — live app** (React + TypeScript + Vite, in [`web/`](web/)): sing into
+  your mic and see your live pitch against the saved reference, in the
+  browser. No server, no build step beyond `vite`.
 
 ## Setup
 
@@ -46,6 +50,28 @@ Options:
 - `--voicing 0.5` — voicing probability threshold
 - `--plot [PATH]` — save a pitch-curve PNG preview
 
+## Web app (M1)
+
+```sh
+cd web
+npm install
+npm run dev        # local dev server
+npm test           # pYIN/NSDF pitch-detector unit tests (Node)
+npm run build      # type-check + production bundle in web/dist
+```
+
+Open the dev URL, allow the microphone, then:
+
+1. **Load a reference** — pick a `*.ref.json` (e.g. `letitbe.ref.json` from
+   M0) or hit **Demo phrase** to try it without a file.
+2. **Start mic** — the teal line is the reference melody, the orange line is
+   your live voice, and the readout shows your note + cent deviation.
+
+How it works: mic → `AudioWorklet` (streams 1024-sample chunks) → **NSDF
+pitch detector** (McLeod Pitch Method, `src/pitch/pyin.ts`) → rolling buffer
+(`src/live.ts`) → canvas strip (`src/components/PitchStrip.tsx`). The
+`reference.json` contract is the same file the Python extractor writes.
+
 ## Library use
 
 ```python
@@ -69,6 +95,7 @@ src/karaoke/
   extract.py      the pipeline
   cli.py          `karaoke extract`
 tests/            numpy-only tests (no torch needed)
+web/              M1 live app (React + TS + Vite; see its README)
 ```
 
-Run tests: `.venv/bin/pytest`
+Run tests: `.venv/bin/pytest` (Python) and `cd web && npm test` (pitch).
