@@ -1441,6 +1441,13 @@ export default function App() {
                 onChange={(e) => updateLyricLine(i, 'text', e.target.value)}
               />
               <button
+                className="lyrics-edit-findbtn"
+                onClick={() => setLyricFind(line.text)}
+                title="Copy this line's text to Find"
+              >
+                🔍
+              </button>
+              <button
                 className="lyrics-edit-del"
                 onClick={() => deleteLyricLine(i)}
                 title="Delete this line"

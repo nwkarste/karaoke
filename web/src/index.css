@@ -354,7 +354,8 @@ button.primary.dirty {
   overflow-y: auto;
 }
 
-/* Bulk time-shift toolbar */
+/* Bulk time-shift + find/replace toolbar (sticky: stays visible while
+   the lyric lines scroll below it) */
 .lyrics-edit-tools {
   display: flex;
   align-items: center;
@@ -362,6 +363,10 @@ button.primary.dirty {
   flex-wrap: wrap;
   padding-bottom: 6px;
   border-bottom: 1px solid #232b38;
+  position: sticky;
+  top: 0;
+  background: #0d1219;
+  z-index: 1;
 }
 
 .lyrics-edit-tool {
@@ -413,6 +418,16 @@ button.primary.dirty {
   border-radius: 6px;
   background: #12161c;
   color: inherit;
+}
+
+.lyrics-edit-findbtn {
+  padding: 2px 6px;
+  font-size: 13px;
+  border: 1px solid #333a45;
+  border-radius: 6px;
+  background: #12161c;
+  color: inherit;
+  cursor: pointer;
 }
 
 .lyrics-edit-check {
