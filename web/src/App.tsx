@@ -83,8 +83,8 @@ export default function App() {
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDiag, setShowDiag] = useState(false);
-  // Route the mic to the speakers so the singer can hear themselves.
-  const [monitor, setMonitor] = useState(false);
+  // Mic monitor volume (0..1); 0 = silent, >0 = hear yourself on speakers.
+  const [monitorVolume, setMonitorVolume] = useState(0);
   const [transpose, setTranspose] = useState(0); // semitone shift of the reference
   const [offset, setOffset] = useState(0); // t_song = t_track + offset
   // Backing-track volume (0..1), remembered across sessions.
@@ -333,12 +333,12 @@ export default function App() {
     posRef.current = pos;
   }, [pos]);
 
-  // Route the mic to the speakers (or mute it) when the "Hear me" toggle
-  // changes. The capture may not exist yet (mic not started), so this is a
-  // no-op until the first Play; the capture's default is monitor-off.
+  // Route the mic to the speakers at the chosen volume. The capture may not
+  // exist yet (mic not started), so this is a no-op until the first Play;
+  // the capture's default gain is 0 (silent).
   useEffect(() => {
-    captureRef.current?.setMonitor(monitor);
-  }, [monitor]);
+    captureRef.current?.setMonitorVolume(monitorVolume);
+  }, [monitorVolume]);
 
   useEffect(() => {
     editableNotesRef.current = editableNotes;
@@ -1291,8 +1291,8 @@ export default function App() {
         onSeek={seek}
         showDiag={showDiag}
         onToggleDiag={setShowDiag}
-        monitor={monitor}
-        onMonitor={setMonitor}
+        monitorVolume={monitorVolume}
+        onMonitorVolume={setMonitorVolume}
         transpose={transpose}
         onTranspose={setTranspose}
         error={error}

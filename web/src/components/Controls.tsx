@@ -16,8 +16,8 @@ interface Props {
   onSeek: (t: number) => void;
   showDiag: boolean;
   onToggleDiag: (v: boolean) => void;
-  monitor: boolean;
-  onMonitor: (v: boolean) => void;
+  monitorVolume: number;
+  onMonitorVolume: (v: number) => void;
   transpose: number;
   onTranspose: (v: number) => void;
   error: string | null;
@@ -71,8 +71,8 @@ export function Controls({
   onSeek,
   showDiag,
   onToggleDiag,
-  monitor,
-  onMonitor,
+  monitorVolume,
+  onMonitorVolume,
   transpose,
   onTranspose,
   error,
@@ -147,13 +147,17 @@ export function Controls({
           />
           Diagnostics
         </label>
-        <label className="diag-toggle">
+        <label className="offset">
+          Mic
           <input
-            type="checkbox"
-            checked={monitor}
-            onChange={(e) => onMonitor(e.target.checked)}
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={monitorVolume}
+            onChange={(e) => onMonitorVolume(parseFloat(e.target.value))}
           />
-          Hear me
+          <span className="vol-val">{Math.round(monitorVolume * 100)}%</span>
         </label>
         <span className="spacer" />
         <span className="ref-name">{ref ? ref.source : 'no reference'}</span>

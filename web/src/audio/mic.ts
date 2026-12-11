@@ -24,7 +24,7 @@ export interface WorkletDebug {
 export class MicCapture {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
-  private source: MediaStreamAudioSourceNode | null = null;
+  private monitorGain: GainNode | null = null;
   private node: AudioWorkletNode | null = null;
   private workletDebug: WorkletDebug | null = null;
   private workletError: string | null = null;
@@ -102,28 +102,28 @@ export class MicCapture {
     // outputs silence, so this is inaudible.
     node.connect(ctx.destination);
 
+    // Monitor path: source -> gain -> destination. The gain starts at 0
+    // (silent) so the mic is inaudible by default; setMonitorVolume()
+    // raises it when the user wants to hear themselves.
+    const monitorGain = ctx.createGain();
+    monitorGain.gain.value = 0;
+    source.connect(monitorGain);
+    monitorGain.connect(ctx.destination);
+
     this.ctx = ctx;
     this.stream = stream;
-    this.source = source;
+    this.monitorGain = monitorGain;
     this.node = node;
   }
 
   /**
-   * Route the microphone to the speakers so the singer can hear themselves
-   * along with the backing track. When disabled (the default), the mic is
-   * silent on the output (pitch detection only, no feedback).
+   * Set the monitor ("hear myself") volume. 0 mutes the mic on the output;
+   * 0..1 controls how loud the singer's voice is on the speakers along
+   * with the backing track.
    */
-  setMonitor(enabled: boolean): void {
-    if (!this.source || !this.ctx) return;
-    if (enabled) {
-      this.source.connect(this.ctx.destination);
-    } else {
-      try {
-        this.source.disconnect(this.ctx.destination);
-      } catch {
-        // Not connected to the destination (e.g. never enabled) — nothing
-        // to disconnect.
-      }
+  setMonitorVolume(v: number): void {
+    if (this.monitorGain) {
+      this.monitorGain.gain.value = Math.min(1, Math.max(0, v));
     }
   }
 
