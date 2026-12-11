@@ -44,6 +44,7 @@ export default function App() {
     chunks: 0,
     sampleRate: 0,
     state: 'closed',
+    worklet: null,
     level: 0,
     last: null,
   });
@@ -128,6 +129,7 @@ export default function App() {
         chunks: chunksRef.current,
         sampleRate: cap.sampleRate,
         state: cap.state,
+        worklet: cap.debug,
         level: levelRef.current,
         last: liveRef.current?.last ?? null,
       });

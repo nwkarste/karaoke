@@ -1,10 +1,12 @@
 import type { PitchResult } from '../pitch/pyin';
+import type { WorkletDebug } from '../audio/mic';
 
 export interface DiagnosticsData {
   active: boolean;
   chunks: number;
   sampleRate: number;
   state: AudioContextState;
+  worklet: WorkletDebug | null;
   level: number; // 0..1 RMS of the latest chunk
   last: PitchResult | null;
 }
@@ -27,9 +29,13 @@ export function Diagnostics({ d }: { d: DiagnosticsData }) {
       ? `voiced ${last.f0.toFixed(0)}Hz · clarity ${last.clarity.toFixed(2)}`
       : `unvoiced · clarity ${last.clarity.toFixed(2)}`
     : 'no frames yet';
+  // wl = worklet heartbeat: process() call count + shape of the mic input.
+  const wl = d.worklet
+    ? `wl ${d.worklet.calls} calls · in ${d.worklet.channels}ch/${d.worklet.samples}s`
+    : 'wl silent';
   return (
     <div className="diag">
-      mic: on · ctx {d.state} · {d.sampleRate}Hz · {d.chunks} chunks · level {levelPct}% · {det}
+      mic: on · ctx {d.state} · {d.sampleRate}Hz · {wl} · {d.chunks} chunks · level {levelPct}% · {det}
     </div>
   );
 }

@@ -10,9 +10,24 @@ class MicProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.carry = new Float32Array(0);
+    this.calls = 0;
   }
 
   process(inputs, outputs) {
+    this.calls++;
+    // Diagnostic heartbeat: report that process() ran and the shape of the
+    // input, so the main thread can tell (a) the node is being rendered vs.
+    // (b) it is rendered but the mic isn't reaching it (empty inputs).
+    const in0 = inputs[0];
+    this.port.postMessage({
+      debug: {
+        calls: this.calls,
+        inputs: inputs.length,
+        channels: in0 ? in0.length : -1,
+        samples: in0 && in0[0] ? in0[0].length : -1,
+      },
+    });
+
     // inputs[i] is per-input; inputs[i][j] is the Float32Array of channel j.
     const ch = inputs[0]?.[0];
     if (!ch || ch.length === 0) return true;

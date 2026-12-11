@@ -6,6 +6,14 @@ export interface MicChunk {
   samples: Float32Array;
 }
 
+/** Heartbeat posted by the worklet on every process() call. */
+export interface WorkletDebug {
+  calls: number;
+  inputs: number;
+  channels: number;
+  samples: number;
+}
+
 /**
  * Captures microphone audio and streams it to a callback in fixed chunks.
  * The worklet node is connected to the destination so it is rendered
@@ -16,6 +24,7 @@ export class MicCapture {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private node: AudioWorkletNode | null = null;
+  private workletDebug: WorkletDebug | null = null;
   private readonly onChunk: (chunk: MicChunk) => void;
 
   constructor(onChunk: (chunk: MicChunk) => void) {
@@ -32,6 +41,10 @@ export class MicCapture {
 
   get state(): AudioContextState {
     return this.ctx?.state ?? 'closed';
+  }
+
+  get debug(): WorkletDebug | null {
+    return this.workletDebug;
   }
 
   async start(): Promise<void> {
@@ -55,8 +68,16 @@ export class MicCapture {
     const source = ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(ctx, 'karaoke-mic');
     node.port.onmessage = (ev: MessageEvent) => {
-      const data = ev.data as { t: number; s: Float32Array };
-      this.onChunk({ t: data.t, samples: data.s });
+      const data = ev.data as {
+        t?: number;
+        s?: Float32Array;
+        debug?: WorkletDebug;
+      };
+      if (data.debug) {
+        this.workletDebug = data.debug;
+        return;
+      }
+      this.onChunk({ t: data.t as number, samples: data.s as Float32Array });
     };
     source.connect(node);
     // The node must reach the destination to be rendered; the processor
