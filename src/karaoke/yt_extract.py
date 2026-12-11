@@ -15,17 +15,21 @@ Requires ``yt-dlp`` (and ``ffmpeg`` for the mp3 conversion) on the server.
 """
 from __future__ import annotations
 
+import logging
 import os
 import queue
 import re
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger("karaoke.yt_extract")
 
 # Reject videos longer than this (seconds) — 10 minutes.
 MAX_DURATION_S = 600.0
@@ -75,14 +79,19 @@ class ExtractJob:
 
 def _ytdlp(*args: str) -> str:
     """Run ``yt-dlp`` with a list of args (no shell) and return its stdout."""
+    t0 = time.time()
+    log.info("yt-dlp: %s", " ".join(args[:6]))
     res = subprocess.run(
         ["yt-dlp", *args],
         capture_output=True,
         text=True,
         timeout=1200,
     )
+    dt = time.time() - t0
     if res.returncode != 0:
+        log.error("yt-dlp failed (%.1fs): %s", dt, res.stderr.strip()[:500])
         raise RuntimeError(res.stderr.strip() or f"yt-dlp exited {res.returncode}")
+    log.info("yt-dlp ok (%.1fs)", dt)
     return res.stdout
 
 
@@ -97,11 +106,13 @@ def _get_info(url: str) -> dict[str, Any]:
     """
     import json
 
+    log.info("fetching metadata for %s", url)
     out = _ytdlp("-J", url)
     try:
-        return json.loads(out)
+        info = json.loads(out)
     except json.JSONDecodeError as e:
         raise RuntimeError(f"yt-dlp -J returned non-JSON output: {e}") from e
+    return info
 
 
 def _fetch_lyrics(url: str, workdir: Path) -> list[dict[str, Any]] | None:
@@ -115,6 +126,7 @@ def _fetch_lyrics(url: str, workdir: Path) -> list[dict[str, Any]] | None:
     import glob
     import json
 
+    log.info("fetching YouTube auto-captions for %s", url)
     sub_dir = workdir / "subs"
     sub_dir.mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
@@ -132,15 +144,21 @@ def _fetch_lyrics(url: str, workdir: Path) -> list[dict[str, Any]] | None:
         timeout=120,
     )
     if res.returncode != 0:
+        log.info(
+            "no auto-captions (yt-dlp exited %d): %s",
+            res.returncode, res.stderr.strip()[:200],
+        )
         return None
 
     files = glob.glob(str(sub_dir / "*.json3"))
     if not files:
+        log.info("no auto-captions found (no .json3 file)")
         return None
     try:
         with open(files[0]) as f:
             data = json.load(f)
     except (json.JSONDecodeError, OSError):
+        log.info("auto-captions file was not valid JSON")
         return None
 
     lyrics: list[dict[str, Any]] = []
@@ -150,6 +168,7 @@ def _fetch_lyrics(url: str, workdir: Path) -> list[dict[str, Any]] | None:
         text = "".join(seg.get("utf8", "") for seg in event.get("segs", [])).strip()
         if text:
             lyrics.append({"start": start, "end": end, "text": text})
+    log.info("fetched %d caption lines", len(lyrics))
     return lyrics or None
 
 
@@ -160,11 +179,22 @@ def _generate_lyrics(mp3_path: str) -> list[dict[str, Any]] | None:
     faster-whisper is not installed or the transcription fails — lyrics are
     optional, so a failure here is not an error for the job.
     """
+    log.info("transcribing %s with faster-whisper…", mp3_path)
+    t0 = time.time()
     try:
         from .transcribe import transcribe
 
-        return transcribe(mp3_path) or None
-    except Exception:
+        lines = transcribe(mp3_path) or None
+        log.info(
+            "transcription done in %.1fs (%d lines)",
+            time.time() - t0, len(lines) if lines else 0,
+        )
+        return lines
+    except Exception as e:
+        log.info(
+            "transcription unavailable after %.1fs: %s",
+            time.time() - t0, e,
+        )
         return None
 
 
@@ -211,8 +241,11 @@ class YouTubeExtractor:
         job.status = "processing"
         mp3_path: str | None = None
         inst_path: str | None = None
+        t_start = time.time()
+        log.info("job %s: start (url=%s)", job.id, job.url)
         try:
             # 1. metadata (title, artist, duration) in one yt-dlp call.
+            log.info("job %s: [1/6] fetching metadata…", job.id)
             info = _get_info(job.url)
             # 2. duration gate (<= 10 minutes).
             duration = float(info.get("duration") or 0.0)
@@ -222,24 +255,46 @@ class YouTubeExtractor:
                     f"video is {duration:.0f}s; only videos up to "
                     f"{MAX_DURATION_S:.0f}s (10 min) are supported"
                 )
+                log.warning("job %s: rejected — too long (%.0fs)", job.id, duration)
                 return
             job.title = info.get("title")
             job.artist = info.get("uploader") or info.get("channel")
+            log.info(
+                "job %s: [2/6] metadata ok — %r by %r (%.0fs)",
+                job.id, job.title, job.artist, duration,
+            )
             # 3. download + convert to mp3.
             mp3_path = str(self.workdir / f"{job.id}.mp3")
+            log.info("job %s: [3/6] downloading + converting to mp3…", job.id)
             _ytdlp("-x", "--audio-format", "mp3", "-o", mp3_path, job.url)
+            log.info("job %s: mp3 ready (%s)", job.id, mp3_path)
             # 4. extract the reference + instrumental backing track.
             inst_path = str(self.workdir / f"{job.id}.inst.wav")
+            log.info(
+                "job %s: [4/6] extracting reference + instrumental "
+                "(Demucs + CREPE — the slowest step)…", job.id,
+            )
             ref = extract(mp3_path, save_instrumental=inst_path)
+            log.info("job %s: extraction done (%d notes)", job.id, len(ref.notes))
             track_bytes = (
                 Path(inst_path).read_bytes() if os.path.exists(inst_path) else None
             )
             # 5. fetch the timestamped lyrics (auto-subtitles), if available;
             #    otherwise generate our own from the audio (faster-whisper).
+            log.info("job %s: [5/6] fetching lyrics…", job.id)
             lyrics = _fetch_lyrics(job.url, self.workdir)
             if lyrics is None and mp3_path:
+                log.info(
+                    "job %s: no YouTube captions — transcribing with "
+                    "faster-whisper (slow)…", job.id,
+                )
                 lyrics = _generate_lyrics(mp3_path)
+            log.info(
+                "job %s: lyrics ready (%d lines)",
+                job.id, len(lyrics) if lyrics else 0,
+            )
             # 6. store in the database (idempotent by title+artist).
+            log.info("job %s: [6/6] storing in database…", job.id)
             conn = connect(self.db_path)
             try:
                 song = upsert_song(
@@ -255,9 +310,15 @@ class YouTubeExtractor:
                 conn.close()
             job.status = "done"
             job.song_id = song["id"]
+            log.info(
+                "job %s: done in %.1fs (song_id=%s)",
+                job.id, time.time() - t_start, song["id"],
+            )
         except Exception as e:  # surface any failure on the job
             job.status = "error"
             job.error = str(e)
+            log.exception("job %s: FAILED after %.1fs: %s",
+                          job.id, time.time() - t_start, e)
         finally:
             for p in (mp3_path, inst_path):
                 if p and os.path.exists(p):

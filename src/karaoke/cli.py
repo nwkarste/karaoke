@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 import tempfile
@@ -179,6 +180,9 @@ def _serve_dual(uvicorn, app, args: argparse.Namespace) -> int:
 
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .server import create_app, init_db
+
+    # Show the extraction pipeline's step-by-step logs (karaoke.yt_extract).
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     try:
         import uvicorn
