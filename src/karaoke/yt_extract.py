@@ -197,7 +197,7 @@ class YouTubeExtractor:
 
     def _process(self, job: ExtractJob) -> None:
         # Lazy imports avoid a circular import with server.py.
-        from .extract import extract
+        from .extract import extract, load_track
         from .server import connect, upsert_song
 
         job.status = "processing"
@@ -238,9 +238,11 @@ class YouTubeExtractor:
             )
             ref = extract(mp3_path, save_instrumental=inst_path)
             log.info("job %s: extraction done (%d notes)", job.id, len(ref.notes))
-            track_bytes = (
-                Path(inst_path).read_bytes() if os.path.exists(inst_path) else None
-            )
+            # Store the instrumental as MP3 (WAV is ~10x larger; the playlist
+            # can grow). load_track falls back to WAV if ffmpeg is unavailable.
+            track = load_track(inst_path)
+            track_bytes = track[0] if track else None
+            track_format = track[1] if track else None
             # 5. generate the timestamped lyrics from the audio
             #    (faster-whisper). Lyrics are optional — a failure here is not
             #    an error for the job.
@@ -260,7 +262,7 @@ class YouTubeExtractor:
                     artist=job.artist or "",
                     reference=ref.to_dict(),
                     track=track_bytes,
-                    track_format="wav" if track_bytes else None,
+                    track_format=track_format,
                     lyrics=lyrics,
                 )
             finally:

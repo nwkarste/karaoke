@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def _cmd_extract(args: argparse.Namespace) -> int:
-    from .extract import extract
+    from .extract import extract, load_track
     from .plot import plot_reference
 
     song = Path(args.song)
@@ -63,8 +63,11 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         track_bytes = None
         track_format = None
         if instrumental_out and Path(instrumental_out).exists():
-            track_bytes = Path(instrumental_out).read_bytes()
-            track_format = "wav"
+            # Store the instrumental as MP3 (WAV is ~10x larger; the playlist
+            # can grow). load_track falls back to WAV if ffmpeg is unavailable.
+            track = load_track(instrumental_out)
+            if track:
+                track_bytes, track_format = track
         title = args.title or song.stem
         artist = args.artist or ""
         from .server import connect, upsert_song
