@@ -24,6 +24,7 @@ export interface WorkletDebug {
 export class MicCapture {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
   private node: AudioWorkletNode | null = null;
   private workletDebug: WorkletDebug | null = null;
   private workletError: string | null = null;
@@ -103,7 +104,22 @@ export class MicCapture {
 
     this.ctx = ctx;
     this.stream = stream;
+    this.source = source;
     this.node = node;
+  }
+
+  /**
+   * Route the microphone to the speakers so the singer can hear themselves
+   * along with the backing track. When disabled (the default), the mic is
+   * silent on the output (pitch detection only, no feedback).
+   */
+  setMonitor(enabled: boolean): void {
+    if (!this.source || !this.ctx) return;
+    if (enabled) {
+      this.source.connect(this.ctx.destination);
+    } else {
+      this.source.disconnect(this.ctx.destination);
+    }
   }
 
   stop(): void {

@@ -16,6 +16,8 @@ interface Props {
   onSeek: (t: number) => void;
   showDiag: boolean;
   onToggleDiag: (v: boolean) => void;
+  monitor: boolean;
+  onMonitor: (v: boolean) => void;
   transpose: number;
   onTranspose: (v: number) => void;
   error: string | null;
@@ -69,6 +71,8 @@ export function Controls({
   onSeek,
   showDiag,
   onToggleDiag,
+  monitor,
+  onMonitor,
   transpose,
   onTranspose,
   error,
@@ -142,6 +146,14 @@ export function Controls({
             onChange={(e) => onToggleDiag(e.target.checked)}
           />
           Diagnostics
+        </label>
+        <label className="diag-toggle">
+          <input
+            type="checkbox"
+            checked={monitor}
+            onChange={(e) => onMonitor(e.target.checked)}
+          />
+          Hear me
         </label>
         <span className="spacer" />
         <span className="ref-name">{ref ? ref.source : 'no reference'}</span>
