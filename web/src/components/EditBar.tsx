@@ -47,9 +47,9 @@ export function EditBar({
         </span>
       )}
       <span className="editbar-hint">
-        drag a note to move / change pitch · drag an edge to resize · click
-        empty space to add · X locks time · Y locks pitch · pitch snaps by
-        octave (hold Shift for any note)
+        drag a note to move / pitch · drag an edge to resize · drag empty
+        space to box-select · shift+click to add to selection · X locks time ·
+        Y locks pitch · pitch snaps by octave (hold Shift for any note)
       </span>
     </div>
   );

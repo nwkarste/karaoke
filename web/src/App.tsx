@@ -51,7 +51,7 @@ export default function App() {
   const [offset, setOffset] = useState(0); // t_song = t_video + offset
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
   const [lockAxis, setLockAxis] = useState<'none' | 'time' | 'pitch'>('none');
   const [past, setPast] = useState<RefNote[][]>([]);
   const [future, setFuture] = useState<RefNote[][]>([]);
@@ -204,7 +204,7 @@ export default function App() {
       setFinished(false);
       setEditing(false);
       setEditableNotes(null);
-      setSelected(null);
+      setSelected([]);
       setError(null);
     },
     [cancelCountdown],
@@ -235,7 +235,7 @@ export default function App() {
   const startEditing = useCallback(() => {
     if (!effRef) return;
     setEditableNotes(effRef.notes.map((n) => ({ ...n })));
-    setSelected(null);
+    setSelected([]);
     setLockAxis('none');
     setPast([]);
     setFuture([]);
@@ -246,7 +246,7 @@ export default function App() {
   const stopEditing = useCallback(() => {
     setEditing(false);
     setEditableNotes(null);
-    setSelected(null);
+    setSelected([]);
     setLockAxis('none');
     setPast([]);
     setFuture([]);
@@ -269,6 +269,10 @@ export default function App() {
     inGestureRef.current = false;
   }, []);
 
+  const handleSelectionChange = useCallback((sel: number[]) => {
+    setSelected(sel);
+  }, []);
+
   const addNote = useCallback(() => {
     if (!editableNotes || !effRef) return;
     setPast((p) => [...p, editableNotes]);
@@ -284,15 +288,15 @@ export default function App() {
       name: midiToName(midi),
     };
     setEditableNotes([...editableNotes, note]);
-    setSelected(editableNotes.length);
+    setSelected([editableNotes.length]);
   }, [editableNotes, effRef, pos]);
 
   const deleteNote = useCallback(() => {
-    if (!editableNotes || selected === null) return;
+    if (!editableNotes || selected.length === 0) return;
     setPast((p) => [...p, editableNotes]);
     setFuture([]);
-    setEditableNotes(editableNotes.filter((_, i) => i !== selected));
-    setSelected(null);
+    setEditableNotes(editableNotes.filter((_, i) => !selected.includes(i)));
+    setSelected([]);
   }, [editableNotes, selected]);
 
   const undo = useCallback(() => {
@@ -301,7 +305,7 @@ export default function App() {
     setPast(past.slice(0, -1));
     setFuture([...future, editableNotesRef.current ?? []]);
     setEditableNotes(prev);
-    setSelected(null);
+    setSelected([]);
   }, [past, future]);
 
   const redo = useCallback(() => {
@@ -310,7 +314,7 @@ export default function App() {
     setFuture(future.slice(0, -1));
     setPast([...past, editableNotesRef.current ?? []]);
     setEditableNotes(next);
-    setSelected(null);
+    setSelected([]);
   }, [past, future]);
 
   // Blender-like keys while editing: X locks time, Y locks pitch,
@@ -600,13 +604,13 @@ export default function App() {
         editing={editing}
         selected={selected}
         lockAxis={lockAxis}
-        onSelect={setSelected}
+        onSelectionChange={handleSelectionChange}
         onNotesChange={handleNotesChange}
         onGestureEnd={handleGestureEnd}
       />
       {editing && (
         <EditBar
-          hasSelection={selected !== null}
+          hasSelection={selected.length > 0}
           lockAxis={lockAxis}
           canUndo={past.length > 0}
           canRedo={future.length > 0}
