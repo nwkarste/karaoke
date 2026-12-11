@@ -123,24 +123,27 @@ export function PitchStrip({
   nowRef.current = now;
 
   // Reset the scroll position when entering/leaving edit mode.
+  // Reset to follow-the-playhead when entering/leaving edit mode.
   useEffect(() => {
-    if (editing) setViewT0(Math.max(0, nowRef.current - PAST));
-    else setViewT0(null);
+    setViewT0(null);
   }, [editing]);
 
-  // The current view window + transforms: playhead-following in non-edit mode,
-  // a fixed scrollable window in edit mode.
+  // The current view window + transforms. In both modes the view follows the
+  // playhead; in edit mode a manual scroll (viewT0 set) holds the window in
+  // place until the playhead catches up (see the resume effect below).
   const view = useMemo(() => {
     if (!ref) return null;
-    if (editing && viewT0 !== null) {
-      const t0 = clamp(viewT0, 0, Math.max(0, ref.duration - EDIT_SPAN));
+    if (editing) {
+      const maxT0 = Math.max(0, ref.duration - EDIT_SPAN);
+      const t0 = clamp(viewT0 ?? now - PAST, 0, maxT0);
       return computeViewAt(t0, EDIT_SPAN, ref);
     }
     return computeView(now, ref);
   }, [ref, now, editing, viewT0]);
 
-  // Scroll wheel -> horizontal scroll, in edit mode only. Vertical wheel delta
-  // maps to a time shift along the (fixed-span) edit window.
+  // Scroll wheel -> horizontal scroll, in edit mode only. Sets a manual
+  // viewT0 (pausing the playhead-follow); vertical wheel delta maps to a time
+  // shift along the (fixed-span) edit window.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !editing || !ref) return;
@@ -148,13 +151,21 @@ export function PitchStrip({
       e.preventDefault();
       const dt = (e.deltaY * EDIT_SPAN) / W;
       setViewT0((prev) => {
-        const base = prev ?? Math.max(0, nowRef.current - PAST);
-        return clamp(base + dt, 0, Math.max(0, ref.duration - EDIT_SPAN));
+        const maxT0 = Math.max(0, ref.duration - EDIT_SPAN);
+        const base = clamp(prev ?? nowRef.current - PAST, 0, maxT0);
+        return clamp(base + dt, 0, maxT0);
       });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [editing, ref]);
+
+  // Resume following the playhead once it has caught up to a manual scroll
+  // position (the playhead is at/beyond the right edge of the window).
+  useEffect(() => {
+    if (!editing || viewT0 === null) return;
+    if (now >= viewT0 + EDIT_SPAN) setViewT0(null);
+  }, [now, editing, viewT0]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
