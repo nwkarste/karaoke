@@ -559,7 +559,7 @@ button.primary.dirty {
 
 .transpose-val {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  min-width: 74px;
+  min-width: 48px;
   color: #2dd4bf;
 }
 
