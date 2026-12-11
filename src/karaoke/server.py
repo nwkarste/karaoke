@@ -35,9 +35,13 @@ from pydantic import BaseModel, Field
 from .session import SessionManager, parse_command
 from .yt_extract import YouTubeExtractor
 
-SCHEMA = """
+# The table is created before _migrate runs (so a fresh DB has the new
+# integer-id schema), and the indexes after (so an old DB has the slug column
+# by the time the slug index is created).
+CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS "references" (
-  id            TEXT    PRIMARY KEY,
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug          TEXT    NOT NULL UNIQUE,
   title         TEXT    NOT NULL,
   artist        TEXT    NOT NULL DEFAULT '',
   duration      REAL    NOT NULL,
@@ -48,8 +52,12 @@ CREATE TABLE IF NOT EXISTS "references" (
   track_format  TEXT,
   lyrics        TEXT
 );
+"""
+
+CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_references_artist ON "references" (artist);
 CREATE INDEX IF NOT EXISTS idx_references_title  ON "references" (title);
+CREATE INDEX IF NOT EXISTS idx_references_slug   ON "references" (slug);
 """
 
 # Columns added after the initial schema; applied to pre-existing DBs.
@@ -65,18 +73,61 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
-    conn.executescript(SCHEMA)
-    _migrate(conn)
+    conn.executescript(CREATE_TABLE)  # no-op if the table already exists
+    _migrate(conn)  # old -> new (recreates the table to add the slug column)
+    conn.executescript(CREATE_INDEXES)  # no-op if the indexes already exist
     return conn
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Add columns introduced after the initial schema (idempotent)."""
-    cols = {row[1] for row in conn.execute('PRAGMA table_info("references")')}
+    """Apply schema migrations (idempotent)."""
+    info = {row[1]: row[2] for row in conn.execute('PRAGMA table_info("references")')}
+    # Migrate from the old TEXT-slug primary key to an integer id + slug column.
+    if info.get("id") == "TEXT":
+        _migrate_to_int_id(conn)
+        info = {row[1]: row[2] for row in conn.execute('PRAGMA table_info("references")')}
+    cols = set(info)
     for stmt, col in _MIGRATIONS:
         if col not in cols:
             conn.execute(stmt)
             cols.add(col)
+    conn.commit()
+
+
+def _migrate_to_int_id(conn: sqlite3.Connection) -> None:
+    """Recreate the table with an integer autoincrement id.
+
+    The old TEXT slug primary key becomes the ``slug`` column (kept for
+    human-readable URLs); a new integer id is assigned to every row. Title and
+    artist are now editable, so the key must not be derived from them.
+    """
+    conn.executescript(
+        "BEGIN;"
+        'CREATE TABLE "references_new" ('
+        "  id            INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  slug          TEXT    NOT NULL UNIQUE,"
+        "  title         TEXT    NOT NULL,"
+        "  artist        TEXT    NOT NULL DEFAULT '',"
+        "  duration      REAL    NOT NULL,"
+        "  created_at    TEXT    NOT NULL,"
+        "  updated_at    TEXT    NOT NULL,"
+        "  data          TEXT    NOT NULL,"
+        "  track         BLOB,"
+        "  track_format  TEXT,"
+        "  lyrics        TEXT"
+        ");"
+        'INSERT INTO "references_new" '
+        "(slug, title, artist, duration, created_at, updated_at, data, track, "
+        "track_format, lyrics) "
+        "SELECT id, title, artist, duration, created_at, updated_at, data, track, "
+        "track_format, lyrics FROM \"references\" ORDER BY id;"
+        'DROP TABLE "references";'
+        'ALTER TABLE "references_new" RENAME TO "references";'
+        'CREATE INDEX IF NOT EXISTS idx_references_artist ON "references" (artist);'
+        'CREATE INDEX IF NOT EXISTS idx_references_title  ON "references" (title);'
+        'CREATE INDEX IF NOT EXISTS idx_references_slug   ON "references" (slug);'
+        "COMMIT;"
+    )
 
 
 def init_db(db_path: str | Path) -> None:
@@ -96,12 +147,12 @@ def slugify(*parts: str) -> str:
 
 
 def unique_slug(conn: sqlite3.Connection, artist: str, title: str) -> str:
-    """A slug for artist+title, de-duplicated against existing ids."""
+    """A slug for artist+title, de-duplicated against existing slugs."""
     base = slugify(artist, title)
     slug = base
     n = 2
     while conn.execute(
-        'SELECT 1 FROM "references" WHERE id = ?', (slug,)
+        'SELECT 1 FROM "references" WHERE slug = ?', (slug,)
     ).fetchone():
         slug = f"{base}-{n}"
         n += 1
@@ -132,7 +183,11 @@ def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, An
         row["lyrics"] is not None if "lyrics" in keys else bool(row["has_lyrics"])
     )
     out: dict[str, Any] = {
-        "id": row["id"],
+        # id is the integer primary key, stringified for a stable string API
+        # (the web app and the session queue both treat ids as strings). slug
+        # is the human-readable alias, kept for URLs and display.
+        "id": str(row["id"]),
+        "slug": row["slug"],
         "title": row["title"],
         "artist": row["artist"],
         "duration": row["duration"],
@@ -203,10 +258,26 @@ def _decode_track(b64: str | None) -> bytes | None:
     return base64.b64decode(b64)
 
 
+def _resolve_row(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row | None:
+    """Look up a row by integer id, falling back to the slug alias.
+
+    Both forms are accepted so URLs can stay human-readable
+    (``/api/references/the-beatles-let-it-be`` as well as ``/api/references/1``).
+    """
+    row = None
+    if ref_id.isdigit():
+        row = conn.execute(
+            'SELECT * FROM "references" WHERE id = ?', (int(ref_id),)
+        ).fetchone()
+    if row is None:
+        row = conn.execute(
+            'SELECT * FROM "references" WHERE slug = ?', (ref_id,)
+        ).fetchone()
+    return row
+
+
 def _fetch_row(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
-    row = conn.execute(
-        'SELECT * FROM "references" WHERE id = ?', (ref_id,)
-    ).fetchone()
+    row = _resolve_row(conn, ref_id)
     if row is None:
         raise KeyError(ref_id)
     return row
@@ -237,7 +308,7 @@ def upsert_song(
         (title, artist),
     ).fetchone()
     if existing is not None:
-        ref_id = existing["id"]
+        ref_id = str(existing["id"])
         # Update only the fields that are provided, so an update without a
         # track/lyrics leaves any existing one intact.
         if track is not None and lyrics_json is not None:
@@ -275,13 +346,13 @@ def upsert_song(
                 (title, artist, duration, now, data, ref_id),
             )
     else:
-        ref_id = unique_slug(conn, artist, title)
-        conn.execute(
-            "INSERT INTO \"references\" (id, title, artist, duration, "
+        slug = unique_slug(conn, artist, title)
+        cur = conn.execute(
+            "INSERT INTO \"references\" (slug, title, artist, duration, "
             "created_at, updated_at, data, track, track_format, lyrics) "
             "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
-                ref_id,
+                slug,
                 title,
                 artist,
                 duration,
@@ -293,6 +364,7 @@ def upsert_song(
                 lyrics_json,
             ),
         )
+        ref_id = str(cur.lastrowid)
     conn.commit()
     return _row_to_song(_fetch_row(conn, ref_id), with_reference=True)
 
@@ -321,9 +393,7 @@ def create_app(db_path: str | Path) -> FastAPI:
             conn.close()
 
     def fetch(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
-        row = conn.execute(
-            'SELECT * FROM "references" WHERE id = ?', (ref_id,)
-        ).fetchone()
+        row = _resolve_row(conn, ref_id)
         if row is None:
             raise HTTPException(status_code=404, detail="reference not found")
         return row
@@ -361,7 +431,7 @@ def create_app(db_path: str | Path) -> FastAPI:
     @app.get("/api/references")
     def list_references(db: sqlite3.Connection = Depends(get_db)):
         rows = db.execute(
-            "SELECT id, title, artist, duration, created_at, updated_at, "
+            "SELECT id, slug, title, artist, duration, created_at, updated_at, "
             "(track IS NOT NULL) AS has_track, track_format, "
             "(lyrics IS NOT NULL) AS has_lyrics "
             'FROM "references" ORDER BY artist, title'
@@ -384,7 +454,7 @@ def create_app(db_path: str | Path) -> FastAPI:
         )
         db.execute(
             'INSERT INTO "references" '
-            "(id, title, artist, duration, created_at, updated_at, data, "
+            "(slug, title, artist, duration, created_at, updated_at, data, "
             "track, track_format, lyrics) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (

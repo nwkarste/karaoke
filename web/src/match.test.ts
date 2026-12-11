@@ -14,7 +14,8 @@ function check(cond: boolean, msg: string): void {
 
 const songs: Song[] = [
   {
-    id: 'the-killers-mr-brightside',
+    id: '1',
+    slug: 'the-killers-mr-brightside',
     title: 'Mr. Brightside',
     artist: 'The Killers',
     duration: 224,
@@ -25,7 +26,8 @@ const songs: Song[] = [
     has_lyrics: false,
   },
   {
-    id: 'the-beatles-let-it-be',
+    id: '2',
+    slug: 'the-beatles-let-it-be',
     title: 'Let It Be',
     artist: 'The Beatles',
     duration: 243,
@@ -63,12 +65,12 @@ check(
     { title: 'Mr. Brightside (Official Music Video)', artist: 'The Killers' },
     songs,
   );
-  check(m?.song.id === 'the-killers-mr-brightside', 'matchSong finds Mr. Brightside');
+  check(m?.song.slug === 'the-killers-mr-brightside', 'matchSong finds Mr. Brightside');
 }
 {
   const m = matchSong({ title: 'let it be', artist: 'beatles' }, songs);
   check(
-    m?.song.id === 'the-beatles-let-it-be',
+    m?.song.slug === 'the-beatles-let-it-be',
     'matchSong finds Let It Be (case-insensitive)',
   );
 }

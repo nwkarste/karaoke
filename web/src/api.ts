@@ -12,7 +12,10 @@ export interface LyricLine {
 
 /** A song as listed by the reference server (no reference payload). */
 export interface Song {
+  /** Integer primary key, stringified (stable; not derived from title/artist). */
   id: string;
+  /** Human-readable slug alias (e.g. "the-beatles-let-it-be"), for URLs/display. */
+  slug: string;
   title: string;
   artist: string;
   duration: number;

@@ -43,7 +43,7 @@ def test_unique_slug_collision(tmp_path):
         assert unique_slug(conn, "A", "B") == "a-b"
         conn.execute(
             'INSERT INTO "references" '
-            "(id, title, artist, duration, created_at, updated_at, data) "
+            "(slug, title, artist, duration, created_at, updated_at, data) "
             "VALUES ('a-b', 'B', 'A', 0, 'x', 'x', '{}')"
         )
         conn.commit()
@@ -66,7 +66,8 @@ def test_upsert_song_inserts_then_updates(tmp_path):
             track=b"RIFF-fake-wav",
             track_format="wav",
         )
-        assert row["id"] == "artist-song"
+        assert row["slug"] == "artist-song"
+        assert row["id"].isdigit()  # integer primary key, stringified
         assert row["has_track"] is True
         # Same title+artist updates the same id (no duplicate row).
         row2 = upsert_song(
@@ -77,7 +78,8 @@ def test_upsert_song_inserts_then_updates(tmp_path):
             track=b"RIFF-new-wav",
             track_format="wav",
         )
-        assert row2["id"] == "artist-song"
+        assert row2["slug"] == "artist-song"
+        assert row2["id"] == row["id"]  # same integer id, no duplicate
         assert row2["duration"] == 0.05
         # Updating without a track leaves the existing track in place.
         row3 = upsert_song(
@@ -102,7 +104,8 @@ def test_crud_roundtrip(tmp_path):
     )
     assert r.status_code == 201, r.text
     song = r.json()
-    assert song["id"] == "the-killers-mr-brightside"
+    assert song["slug"] == "the-killers-mr-brightside"
+    assert song["id"].isdigit()  # integer primary key, stringified
     assert song["title"] == "Mr. Brightside"
     assert song["artist"] == "The Killers"
     assert song["duration"] == 10.0
@@ -166,12 +169,16 @@ def test_slug_collision_via_api(tmp_path):
             },
         )
         assert r.status_code == 201, r.text
-    ids = sorted(s["id"] for s in client.get("/api/references").json())
-    assert ids == [
+    songs = client.get("/api/references").json()
+    slugs = sorted(s["slug"] for s in songs)
+    assert slugs == [
         "same-artist-same-song",
         "same-artist-same-song-2",
         "same-artist-same-song-3",
     ]
+    # The integer primary keys are stable and stringified in the API.
+    ids = sorted(s["id"] for s in songs)
+    assert ids == ["1", "2", "3"]
 
 
 def test_validation_rejects_empty_title(tmp_path):
