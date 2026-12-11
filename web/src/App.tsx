@@ -131,6 +131,9 @@ export default function App() {
   const posRef = useRef(0);
   const trackRef = useRef<AudioTrack | null>(null);
   const lastScoreAtRef = useRef(0);
+  // The last computed score, persisted so the diagnostics line stays on screen
+  // between the (throttled) recalculations.
+  const lastScoreDiagRef = useRef<ScoreBreakdown | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
   const chunksRef = useRef(0);
   const levelRef = useRef(0);
@@ -257,6 +260,7 @@ export default function App() {
       pointsRef.current = [];
       scorePointsRef.current = [];
       setScore(null);
+      lastScoreDiagRef.current = null;
       setFinished(false);
       setEditing(false);
       setEditableNotes(null);
@@ -620,15 +624,16 @@ export default function App() {
         const clock = clockRef.current;
         t = clock.song + (cap.time - clock.captureTime);
       }
-      // Throttled score update while singing; a final one at the end.
+      // Throttled score update while singing; a final one at the end. The
+      // result is kept in lastScoreDiagRef so the diagnostics line persists
+      // between recalculations (not just on the single throttled frame).
       const nowMs = performance.now();
-      let scoreForDiag: ScoreBreakdown | null = null;
       if (nowMs - lastScoreAtRef.current >= 250) {
         lastScoreAtRef.current = nowMs;
         const r = effRefRef.current;
         const sc = r ? computeScore(r, scorePointsRef.current) : null;
         setScore(sc);
-        scoreForDiag = sc;
+        lastScoreDiagRef.current = sc;
       }
       // End of the song: the reference position is reached.
       if (durRef.current > 0 && t >= durRef.current) {
@@ -652,8 +657,8 @@ export default function App() {
         gate: liveRef.current
           ? { peak: liveRef.current.peak, threshold: liveRef.current.threshold }
           : null,
-        score: scoreForDiag
-          ? { ...scoreForDiag, points: scorePointsRef.current.length, pos: t }
+        score: lastScoreDiagRef.current
+          ? { ...lastScoreDiagRef.current, points: scorePointsRef.current.length, pos: t }
           : null,
       });
       const pts = pointsRef.current;
@@ -761,6 +766,7 @@ export default function App() {
     scorePointsRef.current = [];
     setLatest(null);
     setScore(null);
+    lastScoreDiagRef.current = null;
     setFinished(false);
     seek(0);
   }, [seek]);
