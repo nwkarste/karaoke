@@ -1129,3 +1129,12 @@ button.primary.dirty {
 .yt-status.yt-error {
   color: #ff8a8a;
 }
+
+.yt-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+}

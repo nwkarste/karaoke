@@ -126,7 +126,7 @@ export default function App() {
   // YouTube -> reference extraction (same as the phone remote), tucked at the
   // bottom of the page so it's out of the way during a session.
   const [ytUrl, setYtUrl] = useState('');
-  const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
+  const [ytJobs, setYtJobs] = useState<ExtractJob[]>([]);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   // A local copy of the lyrics while editing (null when not editing).
@@ -451,7 +451,7 @@ export default function App() {
   const submitYt = useCallback(async () => {
     const url = ytUrl.trim();
     if (!url || !serverUrl) return;
-    setYtJob({
+    const placeholder: ExtractJob = {
       id: '',
       url,
       status: 'queued',
@@ -460,35 +460,50 @@ export default function App() {
       song_id: null,
       error: null,
       created_at: '',
-    });
+    };
+    setYtJobs((prev) => [...prev, placeholder]);
+    setYtUrl('');
     try {
-      setYtJob(await submitExtractJob(serverUrl, url));
+      const job = await submitExtractJob(serverUrl, url);
+      // Replace the placeholder with the real job (has an id).
+      setYtJobs((prev) => prev.map((j) => (j === placeholder ? job : j)));
     } catch (e) {
-      setYtJob(null);
-      setYtUrl('');
+      setYtJobs((prev) => prev.filter((j) => j !== placeholder));
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [ytUrl, serverUrl]);
 
-  // Poll the extraction job while it's in progress; refresh the song list
-  // when it finishes.
+  // Poll all active extraction jobs; refresh the song list when one
+  // finishes. Remove finished jobs from the list after 8 s (so the user
+  // can see the result).
   useEffect(() => {
-    if (!ytJob || !serverUrl) return;
-    if (ytJob.status === 'done' || ytJob.status === 'error') return;
+    const active = ytJobs.filter(
+      (j) => j.status === 'queued' || j.status === 'processing',
+    );
+    if (active.length === 0 || !serverUrl) return;
     const t = setInterval(() => {
-      getExtractJob(serverUrl, ytJob.id)
-        .then((j) => {
-          setYtJob(j);
-          if (j.status === 'done') {
-            listSongs(serverUrl).then(setSongs).catch(() => {});
-            setYtJob(null);
-            setYtUrl('');
-          }
-        })
-        .catch(() => {});
+      for (const job of active) {
+        getExtractJob(serverUrl, job.id)
+          .then((j) => {
+            setYtJobs((prev) => prev.map((x) => (x.id === j.id ? j : x)));
+            if (j.status === 'done') {
+              listSongs(serverUrl).then(setSongs).catch(() => {});
+              // Remove the finished job after 8 s.
+              setTimeout(() => {
+                setYtJobs((prev) => prev.filter((x) => x.id !== j.id));
+              }, 8000);
+            }
+            if (j.status === 'error') {
+              setTimeout(() => {
+                setYtJobs((prev) => prev.filter((x) => x.id !== j.id));
+              }, 15000);
+            }
+          })
+          .catch(() => {});
+      }
     }, 3000);
     return () => clearInterval(t);
-  }, [ytJob, serverUrl]);
+  }, [ytJobs, serverUrl]);
 
   const loadSong = useCallback(
     (id: string) => {
@@ -1516,18 +1531,22 @@ export default function App() {
         <button
           className="yt-add-btn"
           onClick={() => void submitYt()}
-          disabled={!ytUrl.trim() || (ytJob !== null && ytJob.status !== 'error')}
+          disabled={!ytUrl.trim()}
         >
           ➕ Add song
         </button>
-        {ytJob && (
-          <span className={`yt-status yt-${ytJob.status}`}>
-            {ytJob.status === 'queued' && '⏳ Queued…'}
-            {ytJob.status === 'processing' &&
-              '⏳ Downloading & extracting… (can take a few minutes)'}
-            {ytJob.status === 'done' && `✅ Added ${ytJob.title ?? ''}`}
-            {ytJob.status === 'error' && `❌ ${ytJob.error ?? 'failed'}`}
-          </span>
+        {ytJobs.length > 0 && (
+          <div className="yt-jobs">
+            {ytJobs.map((j) => (
+              <span key={j.id || j.url} className={`yt-status yt-${j.status}`}>
+                {j.status === 'queued' && '⏳ Queued…'}
+                {j.status === 'processing' &&
+                  `⏳ ${j.title ?? 'Downloading & extracting…'}`}
+                {j.status === 'done' && `✅ Added ${j.title ?? ''}`}
+                {j.status === 'error' && `❌ ${j.error ?? 'failed'}`}
+              </span>
+            ))}
+          </div>
         )}
       </div>
     </div>
