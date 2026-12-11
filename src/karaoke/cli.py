@@ -13,6 +13,11 @@ from pathlib import Path
 def _generate_lyrics(song: Path) -> list[dict] | None:
     """Generate timestamped lyrics for `song` (faster-whisper).
 
+    Runs Whisper on the ORIGINAL mix (not the vocal stem — the stem is noisy
+    from the Demucs separation and Whisper is non-deterministic on it).
+    Instrumental hallucinations are filtered in transcribe() (placeholder
+    lines, over-long lines, punctuation-only lines, and repeated lines).
+
     Returns the list of {start, end, text} lines, or None on any failure
     (lyrics are optional — a failure is not fatal).
     """
@@ -50,8 +55,9 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         fd, instrumental_out = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
 
-    # Optional lyrics (faster-whisper). Generated before extraction so they
-    # can drive the lyrics-aware note gating (same as the web YouTube path).
+    # Optional lyrics (faster-whisper). Generated from the original mix so
+    # they can drive the lyrics-aware note gating (same as the web YouTube
+    # path). Instrumental hallucinations are filtered in transcribe().
     lyrics = _generate_lyrics(song) if args.lyrics else None
 
     try:

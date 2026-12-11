@@ -144,3 +144,63 @@ def test_transcribe_drops_over_long_line(monkeypatch):
     assert lyrics == [
         {"start": 28.0, "end": 34.0, "text": "I couldn't fall asleep"}
     ]
+
+
+def _install_fake_faster_whisper_with_noise(monkeypatch):
+    """Install a fake faster_whisper with punctuation-only noise segments."""
+    segments = [
+        _Seg(0.0, 5.0, "."),  # no alphanumeric -> dropped
+        _Seg(5.0, 10.0, "…"),  # no alphanumeric -> dropped
+        _Seg(28.0, 34.0, "I couldn't fall asleep"),  # real lyric -> kept
+    ]
+
+    class _Model:
+        def __init__(self, size, device=None, compute_type=None):
+            self.size = size
+
+        def transcribe(self, path, language=None):
+            return iter(segments), object()
+
+    fake = types.SimpleNamespace(WhisperModel=_Model)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake)
+
+
+def test_transcribe_drops_punctuation_only_lines(monkeypatch):
+    _install_fake_faster_whisper_with_noise(monkeypatch)
+    lyrics = transcribe("/nonexistent.mp3")
+    # The "." and "…" lines (noise in the vocal stem's intro) are dropped;
+    # only the real lyric remains.
+    assert lyrics == [
+        {"start": 28.0, "end": 34.0, "text": "I couldn't fall asleep"}
+    ]
+
+
+def _install_fake_faster_whisper_with_repeats(monkeypatch):
+    """Install a fake faster_whisper with repeated instrumental lines."""
+    segments = [
+        _Seg(0.0, 5.0, "Little Love Tonight"),  # first -> kept
+        _Seg(5.0, 10.0, "Little Love Tonight"),  # repeat -> dropped
+        _Seg(10.0, 15.0, "Little Love Tonight"),  # repeat -> dropped
+        _Seg(28.0, 34.0, "I couldn't fall asleep"),  # real lyric -> kept
+    ]
+
+    class _Model:
+        def __init__(self, size, device=None, compute_type=None):
+            self.size = size
+
+        def transcribe(self, path, language=None):
+            return iter(segments), object()
+
+    fake = types.SimpleNamespace(WhisperModel=_Model)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake)
+
+
+def test_transcribe_drops_repeated_lines(monkeypatch):
+    _install_fake_faster_whisper_with_repeats(monkeypatch)
+    lyrics = transcribe("/nonexistent.mp3")
+    # The repeated "Little Love Tonight" lines (instrumental hallucination) are
+    # dropped; only the first occurrence and the real lyric remain.
+    assert lyrics == [
+        {"start": 0.0, "end": 5.0, "text": "Little Love Tonight"},
+        {"start": 28.0, "end": 34.0, "text": "I couldn't fall asleep"},
+    ]

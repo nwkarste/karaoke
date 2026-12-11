@@ -65,17 +65,29 @@ def transcribe(
     model = WhisperModel(size, device="cpu", compute_type="int8")
     segments, _info = model.transcribe(str(path), language=language)
     lyrics: list[dict[str, Any]] = []
+    prev_normalized: str | None = None
     for seg in segments:
         text = seg.text.strip()
         if not text:
             continue
+        normalized = _normalize_lyric(text)
+        # Skip lines with no alphanumeric content (e.g. ".", "…", "!") —
+        # Whisper emits these for noise in the vocal stem's intro.
+        if not normalized:
+            continue
         # Skip instrumental placeholder lines (e.g. "Music" over an intro) so
         # they don't mark instrumental passages as "sung" for gating.
-        if _normalize_lyric(text) in _INSTRUMENTAL_PLACEHOLDERS:
+        if normalized in _INSTRUMENTAL_PLACEHOLDERS:
             continue
         # Skip over-long "lines" — these are instrumental sections Whisper
         # hallucinates a lyric over (a real lyric line is a few seconds).
         if float(seg.end) - float(seg.start) > MAX_LYRIC_LINE_S:
             continue
+        # Skip repeated lines (the same text as the previous kept line) —
+        # Whisper repeats instrumental hallucinations across multiple
+        # segments (e.g. "Little Love Tonight" 3x over a 28s intro).
+        if normalized == prev_normalized:
+            continue
+        prev_normalized = normalized
         lyrics.append({"start": float(seg.start), "end": float(seg.end), "text": text})
     return lyrics
