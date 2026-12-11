@@ -23,7 +23,7 @@ def transcribe(
         path: Audio file (mp3/wav/...).
         model_size: Whisper model size (``tiny``/``base``/``small``/
             ``medium``/``large``). Defaults to ``$KARAOKE_WHISPER_MODEL`` or
-            ``"small"``.
+            ``"medium"``.
         language: Force a language (e.g. ``"en"``). ``None`` auto-detects.
 
     Returns a list of ``{"start": s, "end": s, "text": str}`` (seconds).
@@ -33,7 +33,7 @@ def transcribe(
     # Lazy import: faster-whisper is a heavy, optional dependency.
     from faster_whisper import WhisperModel
 
-    size = model_size or os.environ.get("KARAOKE_WHISPER_MODEL", "small")
+    size = model_size or os.environ.get("KARAOKE_WHISPER_MODEL", "medium")
     model = WhisperModel(size, device="cpu", compute_type="int8")
     segments, _info = model.transcribe(str(path), language=language)
     lyrics: list[dict[str, Any]] = []

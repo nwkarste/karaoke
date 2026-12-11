@@ -31,3 +31,8 @@ karaoke = "karaoke.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# Collect only from tests/ so stray files in the repo root (e.g. the live
+# karaoke.db) are never picked up as test modules.
+testpaths = ["tests"]
