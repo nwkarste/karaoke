@@ -225,6 +225,25 @@ export default function App() {
     return result;
   }, [pos, displayLyrics]);
 
+  // The performance is complete once the playhead passes the later of the last
+  // note's end and the last lyric's end. The final score is shown at that point
+  // (not when the backing track ends, which can be earlier or later).
+  const performanceEnd = useMemo(() => {
+    const noteEnd =
+      ref && ref.notes.length > 0 ? Math.max(...ref.notes.map((n) => n.end)) : 0;
+    const lyricEnd =
+      lyrics && lyrics.length > 0 ? Math.max(...lyrics.map((l) => l.end)) : 0;
+    return Math.max(noteEnd, lyricEnd);
+  }, [ref, lyrics]);
+
+  // Finalize the score once the performance is complete. The track-ending
+  // handler remains as a fallback for when the track ends before it.
+  useEffect(() => {
+    if (performanceEnd > 0 && pos >= performanceEnd && !finished) {
+      setFinished(true);
+    }
+  }, [pos, performanceEnd, finished]);
+
   // Auto-scroll the lyrics so the current line sits in a natural reading
   // position: the PREVIOUS line is pinned to the top, so the current (active)
   // line is the second row — not at the very top (which looks "already sung")
@@ -999,7 +1018,7 @@ export default function App() {
     if (queue.length === 0) return;
     const timer = window.setTimeout(() => {
       doSkip();
-    }, 4000);
+    }, 1000);
     return () => window.clearTimeout(timer);
   }, [finished, sessionState, doSkip]);
 
