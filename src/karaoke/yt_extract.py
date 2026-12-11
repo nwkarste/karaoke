@@ -104,6 +104,55 @@ def _get_info(url: str) -> dict[str, Any]:
         raise RuntimeError(f"yt-dlp -J returned non-JSON output: {e}") from e
 
 
+def _fetch_lyrics(url: str, workdir: Path) -> list[dict[str, Any]] | None:
+    """Fetch and parse the YouTube auto-subtitles into timestamped lyrics.
+
+    Uses ``yt-dlp --write-auto-subs`` in ``json3`` format (timestamped events).
+    Returns a list of ``{start, end, text}`` (seconds), or ``None`` if no
+    subtitles are available — lyrics are optional, so a failure here is not an
+    error for the job.
+    """
+    import glob
+    import json
+
+    sub_dir = workdir / "subs"
+    sub_dir.mkdir(parents=True, exist_ok=True)
+    res = subprocess.run(
+        [
+            "yt-dlp",
+            "--skip-download",
+            "--write-auto-subs",
+            "--sub-langs", "en",
+            "--sub-format", "json3",
+            "-o", str(sub_dir / "lyrics"),
+            url,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if res.returncode != 0:
+        return None
+
+    files = glob.glob(str(sub_dir / "*.json3"))
+    if not files:
+        return None
+    try:
+        with open(files[0]) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+    lyrics: list[dict[str, Any]] = []
+    for event in data.get("events", []):
+        start = event.get("tStartMs", 0) / 1000.0
+        end = start + event.get("dDurationMs", 0) / 1000.0
+        text = "".join(seg.get("utf8", "") for seg in event.get("segs", [])).strip()
+        if text:
+            lyrics.append({"start": start, "end": end, "text": text})
+    return lyrics or None
+
+
 class YouTubeExtractor:
     """Processes YouTube->reference jobs one at a time on a worker thread."""
 
@@ -170,7 +219,9 @@ class YouTubeExtractor:
             track_bytes = (
                 Path(inst_path).read_bytes() if os.path.exists(inst_path) else None
             )
-            # 5. store in the database (idempotent by title+artist).
+            # 5. fetch the timestamped lyrics (auto-subtitles), if available.
+            lyrics = _fetch_lyrics(job.url, self.workdir)
+            # 6. store in the database (idempotent by title+artist).
             conn = connect(self.db_path)
             try:
                 song = upsert_song(
@@ -180,6 +231,7 @@ class YouTubeExtractor:
                     reference=ref.to_dict(),
                     track=track_bytes,
                     track_format="wav" if track_bytes else None,
+                    lyrics=lyrics,
                 )
             finally:
                 conn.close()

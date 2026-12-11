@@ -32,6 +32,7 @@ import {
   trackUrl,
   uploadTrack,
   type Song,
+  type LyricLine,
 } from './api';
 import { AudioTrack } from './audio/track';
 import { Session, type SessionState } from './session';
@@ -104,6 +105,7 @@ export default function App() {
   );
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
+  const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [editableNotes, setEditableNotes] = useState<RefNote[] | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -266,6 +268,7 @@ export default function App() {
       setEditableNotes(null);
       setSelected([]);
       setServerSong(null);
+      setLyrics(null);
       setError(null);
       void loadTrackFor(null);
     },
@@ -309,6 +312,7 @@ export default function App() {
         .then((song) => {
           loadRef(song.reference);
           setServerSong(song);
+          setLyrics(song.lyrics);
           setError(null);
           void loadTrackFor(song);
         })
@@ -324,6 +328,7 @@ export default function App() {
       getSong(serverUrl, id).then(async (song) => {
         loadRef(song.reference);
         setServerSong(song);
+        setLyrics(song.lyrics);
         setError(null);
         await loadTrackFor(song);
         return song;
@@ -1007,6 +1012,26 @@ export default function App() {
       )}
       <Readout refNote={refNote} latest={latest} now={pos} />
       <Score score={score} finished={finished} />
+      {lyrics && lyrics.length > 0 && (
+        <div className="lyrics">
+          {lyrics.map((line, i) => {
+            const isCurrent = pos >= line.start && pos < line.end;
+            const isPast = pos >= line.end;
+            return (
+              <div
+                key={i}
+                className={
+                  'lyrics-line' +
+                  (isCurrent ? ' current' : '') +
+                  (isPast ? ' past' : '')
+                }
+              >
+                {line.text}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {showDiag && <Diagnostics d={diag} />}
     </div>
   );

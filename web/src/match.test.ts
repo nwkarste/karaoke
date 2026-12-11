@@ -22,6 +22,7 @@ const songs: Song[] = [
     updated_at: '',
     has_track: false,
     track_format: null,
+    has_lyrics: false,
   },
   {
     id: 'the-beatles-let-it-be',
@@ -32,6 +33,7 @@ const songs: Song[] = [
     updated_at: '',
     has_track: false,
     track_format: null,
+    has_lyrics: false,
   },
 ];
 

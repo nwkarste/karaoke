@@ -1,5 +1,15 @@
 import type { Reference } from './reference';
 
+/** A single line of timestamped lyrics. */
+export interface LyricLine {
+  /** Start time in seconds. */
+  start: number;
+  /** End time in seconds. */
+  end: number;
+  /** The lyric text. */
+  text: string;
+}
+
 /** A song as listed by the reference server (no reference payload). */
 export interface Song {
   id: string;
@@ -12,11 +22,15 @@ export interface Song {
   has_track: boolean;
   /** The backing track's format ("wav", "mp3", ...), or null. */
   track_format: string | null;
+  /** True if this song has timestamped lyrics. */
+  has_lyrics: boolean;
 }
 
 /** A song including its reference payload. */
 export interface SongWithRef extends Song {
   reference: Reference;
+  /** The song's timestamped lyrics, or null if none. */
+  lyrics: LyricLine[] | null;
 }
 
 /** The payload for creating/updating a song on the server. */

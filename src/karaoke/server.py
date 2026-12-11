@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS "references" (
   updated_at    TEXT    NOT NULL,
   data          TEXT    NOT NULL,
   track         BLOB,
-  track_format  TEXT
+  track_format  TEXT,
+  lyrics        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_references_artist ON "references" (artist);
 CREATE INDEX IF NOT EXISTS idx_references_title  ON "references" (title);
@@ -55,6 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_references_title  ON "references" (title);
 _MIGRATIONS = [
     ('ALTER TABLE "references" ADD COLUMN track BLOB', "track"),
     ('ALTER TABLE "references" ADD COLUMN track_format TEXT', "track_format"),
+    ('ALTER TABLE "references" ADD COLUMN lyrics TEXT', "lyrics"),
 ]
 
 
@@ -120,11 +122,14 @@ def _duration_of(ref: dict[str, Any]) -> float:
 
 
 def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, Any]:
-    # The list query provides a lightweight `has_track` bool; the detail
-    # queries (SELECT *) carry the actual `track` BLOB.
+    # The list query provides lightweight `has_track`/`has_lyrics` bools; the
+    # detail queries (SELECT *) carry the actual `track` BLOB and `lyrics`.
     keys = row.keys()
     has_track = (
         row["track"] is not None if "track" in keys else bool(row["has_track"])
+    )
+    has_lyrics = (
+        row["lyrics"] is not None if "lyrics" in keys else bool(row["has_lyrics"])
     )
     out: dict[str, Any] = {
         "id": row["id"],
@@ -135,6 +140,7 @@ def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, An
         "updated_at": row["updated_at"],
         "has_track": has_track,
         "track_format": row["track_format"],
+        "has_lyrics": has_lyrics,
     }
     if with_reference:
         try:
@@ -143,6 +149,12 @@ def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, An
             raise HTTPException(
                 status_code=500, detail="stored reference is not valid JSON"
             ) from None
+        raw_lyrics = row["lyrics"]
+        if raw_lyrics is not None:
+            try:
+                out["lyrics"] = json.loads(raw_lyrics)
+            except json.JSONDecodeError:
+                out["lyrics"] = None
     return out
 
 
@@ -159,6 +171,7 @@ class SongPayload(BaseModel):
     reference: dict[str, Any]
     track: str | None = None  # base64-encoded audio bytes (create only)
     track_format: str | None = None  # e.g. "wav", "mp3"
+    lyrics: list[dict[str, Any]] | None = None  # timestamped lyrics (create only)
 
 
 class TrackPayload(BaseModel):
@@ -207,27 +220,53 @@ def upsert_song(
     reference: dict[str, Any],
     track: bytes | None = None,
     track_format: str | None = None,
+    lyrics: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Insert or update a song (matched by title+artist) with its reference and
-    optional backing track. Returns the stored song (with reference).
+    optional backing track + lyrics. Returns the stored song (with reference).
 
     Used by the API create/update endpoints and by ``karaoke extract --db``.
-    Updating without a ``track`` leaves any existing track untouched.
+    Updating without a ``track``/``lyrics`` leaves any existing one untouched.
     """
     now = _now_iso()
     duration = _duration_of(reference)
     data = json.dumps(reference)
+    lyrics_json = json.dumps(lyrics) if lyrics is not None else None
     existing = conn.execute(
         'SELECT id FROM "references" WHERE title = ? AND artist = ?',
         (title, artist),
     ).fetchone()
     if existing is not None:
         ref_id = existing["id"]
-        if track is not None:
+        # Update only the fields that are provided, so an update without a
+        # track/lyrics leaves any existing one intact.
+        if track is not None and lyrics_json is not None:
+            conn.execute(
+                "UPDATE \"references\" SET title=?, artist=?, duration=?, "
+                "updated_at=?, data=?, track=?, track_format=?, lyrics=? WHERE id=?",
+                (
+                    title,
+                    artist,
+                    duration,
+                    now,
+                    data,
+                    track,
+                    track_format,
+                    lyrics_json,
+                    ref_id,
+                ),
+            )
+        elif track is not None:
             conn.execute(
                 "UPDATE \"references\" SET title=?, artist=?, duration=?, "
                 "updated_at=?, data=?, track=?, track_format=? WHERE id=?",
                 (title, artist, duration, now, data, track, track_format, ref_id),
+            )
+        elif lyrics_json is not None:
+            conn.execute(
+                "UPDATE \"references\" SET title=?, artist=?, duration=?, "
+                "updated_at=?, data=?, lyrics=? WHERE id=?",
+                (title, artist, duration, now, data, lyrics_json, ref_id),
             )
         else:
             conn.execute(
@@ -239,9 +278,20 @@ def upsert_song(
         ref_id = unique_slug(conn, artist, title)
         conn.execute(
             "INSERT INTO \"references\" (id, title, artist, duration, "
-            "created_at, updated_at, data, track, track_format) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
-            (ref_id, title, artist, duration, now, now, data, track, track_format),
+            "created_at, updated_at, data, track, track_format, lyrics) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                ref_id,
+                title,
+                artist,
+                duration,
+                now,
+                now,
+                data,
+                track,
+                track_format,
+                lyrics_json,
+            ),
         )
     conn.commit()
     return _row_to_song(_fetch_row(conn, ref_id), with_reference=True)
@@ -312,7 +362,8 @@ def create_app(db_path: str | Path) -> FastAPI:
     def list_references(db: sqlite3.Connection = Depends(get_db)):
         rows = db.execute(
             "SELECT id, title, artist, duration, created_at, updated_at, "
-            "(track IS NOT NULL) AS has_track, track_format "
+            "(track IS NOT NULL) AS has_track, track_format, "
+            "(lyrics IS NOT NULL) AS has_lyrics "
             'FROM "references" ORDER BY artist, title'
         ).fetchall()
         return [_row_to_song(r) for r in rows]
@@ -328,11 +379,14 @@ def create_app(db_path: str | Path) -> FastAPI:
         now = _now_iso()
         slug = unique_slug(db, payload.artist, payload.title)
         duration = _duration_of(payload.reference)
+        lyrics_json = (
+            json.dumps(payload.lyrics) if payload.lyrics is not None else None
+        )
         db.execute(
             'INSERT INTO "references" '
             "(id, title, artist, duration, created_at, updated_at, data, "
-            "track, track_format) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "track, track_format, lyrics) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 slug,
                 payload.title,
@@ -343,6 +397,7 @@ def create_app(db_path: str | Path) -> FastAPI:
                 json.dumps(payload.reference),
                 _decode_track(payload.track),
                 payload.track_format,
+                lyrics_json,
             ),
         )
         db.commit()

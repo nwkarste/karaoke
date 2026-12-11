@@ -241,6 +241,34 @@ button.primary:hover:not(:disabled) {
   color: #f87171;
 }
 
+.lyrics {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: #0d1219;
+  border: 1px solid #232b38;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.lyrics-line {
+  color: #6b7484;
+  padding: 1px 4px;
+  border-radius: 4px;
+  transition: color 0.15s, background 0.15s;
+}
+
+.lyrics-line.past {
+  color: #454d5c;
+}
+
+.lyrics-line.current {
+  color: #34d399;
+  background: #10202a;
+  font-weight: 600;
+}
+
 .diag {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
