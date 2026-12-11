@@ -61,6 +61,16 @@ total                ~60–100 ms  → perfectly usable for a pitch strip
         ─► scoring + pitch-strip UI
 ```
 
+**Two sources, one song.** The `reference.json` is the *vocal melody*,
+extracted offline from the **original** recording (vocals present). The
+YouTube video is the *instrumental backing* — usually a **karaoke version
+with the vocals removed**. The singer performs the reference over the
+video; the two align via the offset (§5.2). Two consequences:
+- The app must **show the reference melody prominently** — the vocals are
+  not audible in the video, so the strip/readout *is* the singer's score.
+- The mic captures the **instrumental, not just the voice**, so live pitch
+  must be **target-anchored** (§5.3a) to reject the accompaniment.
+
 **Tech stack**
 
 - Web app: **React + TypeScript + Vite** (works on desktop & mobile browsers)
@@ -199,6 +209,20 @@ Scoring (per reference note `n`):
 Display thresholds: **±25 c green, ±50 c yellow, >±50 c red** (±50 cents is
 half a semitone — the conventional "close enough" line).
 
+### 5.3a Target-anchored pitch (karaoke / instrumental-only videos)
+
+Because the video is instrumental-only, the mic captures the singer's voice
+*and* the accompaniment. The NSDF detector returns the loudest periodic
+source, which can be the instrumental. We gate on the **known target**:
+- At song time `t`, the target is `noteAt(effRef, t)`.
+- Accept a detected pitch only if it is within ±`targetWindow` cents
+  (default 150) of that target; otherwise treat the frame as unvoiced.
+- The accompaniment plays a different pitch than the melody, so it is
+  generally rejected while the singer's voice (tracking the melody) is
+  accepted. This extends the existing energy / high-band / stability gates
+  and is the key robustness win for karaoke videos.
+- Headphones are still strongly recommended to cut speaker→mic bleed.
+
 ### 5.4 Sync calibration (the UX-critical step)
 
 1. User pastes YouTube URL → video embeds; app loads the matching
@@ -254,7 +278,8 @@ app shouldn't score).
 | Risk | Mitigation |
 |---|---|
 | Video buffers / seeks mid-song | Pause scoring; re-run calibration on seek |
-| Speaker→mic echo | Headphones strongly recommended; detect "too on-pitch" frames and down-weight (v2) |
+| Speaker→mic echo | Headphones strongly recommended; target-anchored pitch (§5.3a) rejects the instrumental |
+| Karaoke video (vocals removed) | Reference is the vocal target, video the instrumental; target-anchored pitch + prominent reference display |
 | Harmony sections scored wrong | Note segmentation + reference editor skip-flag |
 | Mobile latency (100–200 ms) | Acceptable for display; frame-based, not sample-based |
 | Demucs fails on dense mixes | User can supply a vocal-only track (a-cappella) directly |
@@ -267,8 +292,9 @@ app shouldn't score).
 - **M1 — live pitch display** (web): mic → pitch detector → pitch strip with
   the reference curve, **no video**. *Proves the audio chain + feel.*
   (2–4 days) — **done** (NSDF/McLeod detector in `web/`; see its README)
-- **M2 — sync + scoring**: YouTube clock, offset slider, local-window
-  alignment, live cents meter + score. *The product.* (1–2 weeks)
+- **M2 — sync + scoring**: YouTube clock, offset slider, target-anchored
+  pitch (karaoke/instrumental videos), live cents meter + score.
+  *The product.* (1–2 weeks)
 - **M3 — polish**: auto-sync, auto octave, streaming DTW, reference
   editor, session save/share. (ongoing)
 
