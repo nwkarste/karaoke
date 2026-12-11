@@ -298,3 +298,36 @@ def filter_notes_by_lyrics(notes, lyrics, margin_s: float = 0.5) -> list:
         n for n in notes
         if any(n.start < r_end and n.end > r_start for r_start, r_end in ranges)
     ]
+
+
+def filter_lyrics_by_notes(lyrics: list[dict], notes, margin_s: float = 0.5) -> list[dict]:
+    """Drop lyric lines that have no corresponding notes (phantom lyrics).
+
+    A lyric line is kept if its ``[start, end]`` overlaps — within
+    ``margin_s`` — at least one note's ``[start, end]``. Lines with no notes
+    in their time range are likely phantom/hallucinated lyrics (e.g. Whisper
+    inventing words over an instrumental intro where CREPE detected no
+    pitched vocal content).
+
+    This is the reverse of :func:`filter_notes_by_lyrics`: that one drops
+    notes without lyrics; this one drops lyrics without notes. Together they
+    cross-check each other.
+
+    ``lyrics`` is a list of ``{"start", "end", "text"}`` dicts (seconds);
+    ``notes`` is a list of :class:`refio.Note`. Returns a new list. With no
+    notes the lyrics are returned unchanged (nothing to cross-reference).
+    """
+    if not notes:
+        return list(lyrics)
+    ranges = [
+        (max(0.0, float(n.start) - margin_s), float(n.end) + margin_s)
+        for n in notes
+    ]
+    return [
+        line
+        for line in lyrics
+        if any(
+            float(line["start"]) < r_end and float(line["end"]) > r_start
+            for r_start, r_end in ranges
+        )
+    ]

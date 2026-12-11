@@ -4,6 +4,7 @@ import numpy as np
 from karaoke.postprocess import (
     energy_gate,
     fill_gaps,
+    filter_lyrics_by_notes,
     filter_notes_by_lyrics,
     fix_octaves,
     fix_octaves_spectral,
@@ -256,3 +257,32 @@ def test_energy_gate_lyrics_aware():
     )
     assert (out_f0[:50] == 440.0).all()  # kept (inside lyrics)
     assert (out_f0[50:] == 0.0).all()  # dropped (outside lyrics)
+
+
+def test_filter_lyrics_by_notes_drops_phantom_lines():
+    notes = [_note(28.0, 34.0), _note(34.0, 40.0)]
+    lyrics = [
+        {"start": 0.0, "end": 5.0, "text": "Little Love Tonight"},  # phantom (no notes)
+        {"start": 28.0, "end": 34.0, "text": "I couldn't fall asleep"},  # kept
+        {"start": 34.0, "end": 40.0, "text": "Running through the daylights"},  # kept
+        {"start": 50.0, "end": 55.0, "text": "phantom outro"},  # phantom (no notes)
+    ]
+    kept = filter_lyrics_by_notes(lyrics, notes)
+    assert [line["text"] for line in kept] == [
+        "I couldn't fall asleep",
+        "Running through the daylights",
+    ]
+
+
+def test_filter_lyrics_by_notes_keeps_edge_lines_with_margin():
+    # A line just outside a note is kept if within the 0.5s margin.
+    notes = [_note(28.0, 34.0)]
+    lyrics = [{"start": 27.0, "end": 28.5, "text": "lead-in"}]  # margin reaches 27.5
+    kept = filter_lyrics_by_notes(lyrics, notes)
+    assert len(kept) == 1
+
+
+def test_filter_lyrics_by_notes_no_notes_is_noop():
+    lyrics = [{"start": 0.0, "end": 5.0, "text": "hello"}]
+    assert filter_lyrics_by_notes(lyrics, []) == lyrics
+    assert filter_lyrics_by_notes(lyrics, None) == lyrics

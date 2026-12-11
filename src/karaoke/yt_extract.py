@@ -250,6 +250,19 @@ class YouTubeExtractor:
             )
             ref = extract(mp3_path, save_instrumental=inst_path, lyrics=lyrics)
             log.info("job %s: extraction done (%d notes)", job.id, len(ref.notes))
+            # Cross-check: drop phantom lyric lines that have no corresponding
+            # notes (e.g. Whisper hallucinating words over an instrumental
+            # intro where CREPE detected no pitched vocal content).
+            if lyrics:
+                from .postprocess import filter_lyrics_by_notes
+
+                before = len(lyrics)
+                lyrics = filter_lyrics_by_notes(lyrics, ref.notes)
+                if len(lyrics) < before:
+                    log.info(
+                        "job %s: lyric cross-check: %d -> %d lines",
+                        job.id, before, len(lyrics),
+                    )
             # Store the instrumental as MP3 (WAV is ~10x larger; the playlist
             # can grow). load_track falls back to WAV if ffmpeg is unavailable.
             track = load_track(inst_path)

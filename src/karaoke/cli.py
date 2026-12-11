@@ -81,6 +81,17 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         )
         return 1
 
+    # Cross-check: drop phantom lyric lines that have no corresponding notes
+    # (e.g. Whisper hallucinating words over an instrumental intro where
+    # CREPE detected no pitched vocal content).
+    if lyrics:
+        from .postprocess import filter_lyrics_by_notes
+
+        before = len(lyrics)
+        lyrics = filter_lyrics_by_notes(lyrics, ref.notes)
+        if len(lyrics) < before:
+            print(f"lyric cross-check: {before} -> {len(lyrics)} lines")
+
     # Reference file (skipped when the user only wants --db).
     if args.out is not None or args.db is None:
         out = Path(args.out) if args.out else song.with_suffix(".ref.json")
