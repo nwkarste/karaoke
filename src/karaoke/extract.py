@@ -10,7 +10,6 @@ from .notes import segment_notes
 from .postprocess import (
     energy_gate,
     fill_gaps,
-    fix_octaves,
     fix_octaves_spectral,
     gate_voicing,
     median_filter,
@@ -94,11 +93,11 @@ def extract(
     f0, voice = gate_voicing(f0, voice, voicing_threshold)
     f0, voice = fill_gaps(f0, voice, hop)
     f0 = median_filter(f0, k=5)
-    # Spectral octave correction first (uses the vocal stem's harmonic
-    # content to fix CREPE octave errors), then the per-run heuristic as a
-    # safety net.
+    # Spectral octave correction: uses the vocal stem's harmonic content to
+    # fix CREPE octave errors. (The old per-run heuristic fix_octaves is NOT
+    # used here — its running prior gets stuck on a wrong octave and reverts
+    # the spectral correction.)
     f0 = fix_octaves_spectral(f0, voice, vocals, sr, hop)
-    f0 = fix_octaves(f0)
 
     # 5. note segmentation
     notes = segment_notes(f0, hop)
