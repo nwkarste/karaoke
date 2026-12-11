@@ -263,12 +263,10 @@ button.primary:hover:not(:disabled) {
 .lyrics-line.current {
   color: #34d399;
   font-weight: 700;
-  font-size: 20px;
 }
 
 .lyrics-line.upcoming {
   color: #6b7484;
-  font-size: 15px;
 }
 
 .diag {
