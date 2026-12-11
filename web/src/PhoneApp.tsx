@@ -29,7 +29,6 @@ export function PhoneApp() {
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<SessionState | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
-  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ytUrl, setYtUrl] = useState('');
   const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
@@ -124,14 +123,14 @@ export function PhoneApp() {
     setJoinedCode(null);
     setConnected(false);
     setState(null);
-    setPending(null);
   };
 
   const send = (cmd: string, songId?: string) =>
     sessionRef.current?.send(cmd, songId);
 
-  const queuePending = () => {
-    if (pending) send('queue', pending);
+  // Selecting a song from the picker queues it immediately.
+  const queueSong = (id: string) => {
+    send('queue', id);
   };
 
   // Drag-and-drop reordering of the queue (touch + mouse via pointer events).
@@ -319,13 +318,10 @@ export function PhoneApp() {
         <div className="phone-queue-label">Queue a song</div>
         <SongPicker
           songs={songs}
-          value={pending}
-          onSelect={setPending}
+          value={null}
+          onSelect={queueSong}
           onOpen={loadSongs}
         />
-        <button className="phone-btn" onClick={queuePending} disabled={!pending}>
-          ➕ Queue{pending ? `: ${songName(songs, pending)}` : ''}
-        </button>
       </div>
 
       <div className="phone-add">
