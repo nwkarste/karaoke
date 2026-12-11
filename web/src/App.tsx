@@ -207,14 +207,18 @@ export default function App() {
     return -1;
   }, [pos, lyrics]);
 
-  // Auto-scroll the lyrics so the current line stays in view (only when the
-  // current line changes, not every frame).
+  // Auto-scroll the lyrics so the current line sits at the TOP of the panel
+  // (upcoming lines stay below it). Only when the current line changes, and
+  // only the panel scrolls — not the page.
   useLayoutEffect(() => {
     if (currentLyricIdx < 0) return;
     const container = lyricsRef.current;
     if (!container) return;
     const el = container.children[currentLyricIdx] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: 'nearest' });
+    if (!el) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const elTop = el.getBoundingClientRect().top;
+    container.scrollTop += elTop - containerTop;
   }, [currentLyricIdx]);
 
   useEffect(() => {
