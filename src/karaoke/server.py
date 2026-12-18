@@ -387,14 +387,23 @@ def create_app(db_path: str | Path) -> FastAPI:
 
     app = FastAPI(title="Karaoke references", version="1", lifespan=_lifespan)
 
-    # The web app is often served from a different origin than the API (the
-    # Vite dev server, or a separate static host). Origins are configurable
-    # via KARAOKE_CORS_ORIGINS (comma-separated); the "*" default is for local
-    # development and should be restricted in production.
-    _origins = os.environ.get("KARAOKE_CORS_ORIGINS", "*")
+    # CORS: no cross-origin access by default. Every supported deployment is
+    # same-origin — the single-process server serves web/dist next to the
+    # API, the LAN phone/host setup puts each page and its API on the same
+    # listener, and the Vite dev server proxies /api + /ws. Cross-origin is
+    # only needed when the UI is hosted on a separate origin (e.g. a static
+    # host), which opts in explicitly via KARAOKE_CORS_ORIGINS
+    # (comma-separated). (The old default of "*" let any website a user
+    # visited read/modify the library cross-origin — the API has no
+    # authentication.)
+    _cors_env = os.environ.get("KARAOKE_CORS_ORIGINS")
+    if _cors_env is not None:
+        cors_origins = [o.strip() for o in _cors_env.split(",") if o.strip()]
+    else:
+        cors_origins = []
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[o.strip() for o in _origins.split(",") if o.strip()],
+        allow_origins=cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )

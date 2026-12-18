@@ -137,9 +137,12 @@ CREATE TABLE "references" (
 );
 ```
 
-> **CORS:** origins are configurable via `KARAOKE_CORS_ORIGINS`
-> (comma-separated). The default `*` is for local development; restrict it in
-> production.
+> **CORS:** the API allows **no cross-origin requests by default** — every
+> supported deployment is same-origin (the single-process server serves the
+> UI next to the API, the LAN phone/host setup puts each page and its API on
+> the same listener, and the Vite dev server proxies `/api` + `/ws`). If you
+> host the UI on a separate origin (e.g. a static host), set
+> `KARAOKE_CORS_ORIGINS` (comma-separated) to its origin(s).
 
 ## Sessions (Jackbox-style)
 
