@@ -430,3 +430,86 @@ def test_session_remove_from_queue(tmp_path):
         ws.send_json({"cmd": "restart"})
         state = ws.receive_json()["state"]
         assert state["queue"] == ["c"]
+
+
+# --- payload size limits (unauthenticated API: no memory exhaustion) ---
+
+
+def test_body_size_limit_413(tmp_path, monkeypatch):
+    import karaoke.server as server
+
+    monkeypatch.setattr(server, "MAX_BODY_BYTES", 10)
+    client = _client(tmp_path)
+    r = client.post(
+        "/api/references",
+        json={"title": "Song", "reference": _sample_ref()},
+    )
+    assert r.status_code == 413
+
+
+def test_track_size_limit(tmp_path, monkeypatch):
+    import karaoke.server as server
+
+    monkeypatch.setattr(server, "MAX_TRACK_BYTES", 16)
+    client = _client(tmp_path)
+    # ~100 decoded bytes: over the 16-byte cap.
+    big_track = base64.b64encode(b"x" * 100).decode()
+    # Create with an oversized track.
+    r = client.post(
+        "/api/references",
+        json={
+            "title": "Song",
+            "reference": _sample_ref(),
+            "track": big_track,
+            "track_format": "wav",
+        },
+    )
+    assert r.status_code == 422
+    # Dedicated track endpoint too.
+    r = client.post(
+        "/api/references",
+        json={"title": "Song", "reference": _sample_ref()},
+    )
+    song_id = r.json()["id"]
+    r = client.put(
+        f"/api/references/{song_id}/track",
+        json={"track": big_track, "track_format": "wav"},
+    )
+    assert r.status_code == 422
+    # A small track still works.
+    small_track = base64.b64encode(b"x" * 8).decode()
+    r = client.put(
+        f"/api/references/{song_id}/track",
+        json={"track": small_track, "track_format": "wav"},
+    )
+    assert r.status_code == 200
+
+
+def test_reference_size_limit(tmp_path, monkeypatch):
+    import karaoke.server as server
+
+    monkeypatch.setattr(server, "MAX_REFERENCE_JSON_BYTES", 100)
+    client = _client(tmp_path)
+    r = client.post(
+        "/api/references", json={"title": "Song", "reference": _sample_ref()}
+    )
+    assert r.status_code == 422
+
+
+def test_lyrics_size_limit(tmp_path, monkeypatch):
+    import karaoke.server as server
+
+    monkeypatch.setattr(server, "MAX_LYRICS_JSON_BYTES", 100)
+    client = _client(tmp_path)
+    r = client.post(
+        "/api/references",
+        json={
+            "title": "Song",
+            "reference": _sample_ref(),
+            "lyrics": [
+                {"start": 0.0, "end": 1.0, "text": "hello " * 20},
+                {"start": 1.0, "end": 2.0, "text": "world " * 20},
+            ],
+        },
+    )
+    assert r.status_code == 422

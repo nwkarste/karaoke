@@ -25,13 +25,15 @@ from fastapi import (
     Depends,
     FastAPI,
     HTTPException,
+    Request,
     Response,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from starlette.responses import JSONResponse
 
 from .session import SessionManager, parse_command
 from .util import now_iso
@@ -230,12 +232,40 @@ class SongPayload(BaseModel):
     track_format: str | None = None  # e.g. "wav", "mp3"
     lyrics: list[dict[str, Any]] | None = None  # timestamped lyrics (create only)
 
+    @field_validator("reference")
+    @classmethod
+    def _reference_size(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(v, separators=(",", ":"))) > MAX_REFERENCE_JSON_BYTES:
+            raise ValueError("reference payload is too large")
+        return v
+
+    @field_validator("lyrics")
+    @classmethod
+    def _lyrics_size(cls, v: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+        if v is not None and len(json.dumps(v, separators=(",", ":"))) > MAX_LYRICS_JSON_BYTES:
+            raise ValueError("lyrics payload is too large")
+        return v
+
+    @field_validator("track")
+    @classmethod
+    def _track_size(cls, v: str | None) -> str | None:
+        if v is not None and _b64_decoded_len(v) > MAX_TRACK_BYTES:
+            raise ValueError("backing track is too large")
+        return v
+
 
 class TrackPayload(BaseModel):
     """Body for uploading a backing track: base64 audio + its format."""
 
     track: str
     track_format: str = "wav"
+
+    @field_validator("track")
+    @classmethod
+    def _track_size(cls, v: str) -> str:
+        if _b64_decoded_len(v) > MAX_TRACK_BYTES:
+            raise ValueError("backing track is too large")
+        return v
 
 
 class ExtractJobPayload(BaseModel):
@@ -253,11 +283,39 @@ _MEDIA = {
     "m4a": "audio/mp4",
 }
 
+# API payload limits (the API is unauthenticated — a hostile client must not
+# be able to exhaust server memory). The Content-Length guard rejects whole
+# bodies above MAX_BODY_BYTES before they are read; the field validators cap
+# the individual fields so a large-but-under-limit body still can't carry a
+# huge track/reference. A 10-minute song's reference is ~150 KB and its
+# 192-kbps MP3 backing track ~14 MB, so these caps are generous for any
+# legitimate song (the 10-minute job limit applies to YouTube extracts).
+MAX_BODY_BYTES = 512 * 1024 * 1024  # whole request body
+MAX_TRACK_BYTES = 256 * 1024 * 1024  # decoded backing track
+MAX_REFERENCE_JSON_BYTES = 10 * 1024 * 1024  # reference payload
+MAX_LYRICS_JSON_BYTES = 1024 * 1024  # timestamped lyrics
+
 
 def _decode_track(b64: str | None) -> bytes | None:
     if b64 is None:
         return None
     return base64.b64decode(b64)
+
+
+def _b64_decoded_len(b64: str) -> int:
+    """Upper bound on len(base64.b64decode(b64)) without decoding."""
+    return len(b64) * 3 // 4
+
+
+def _body_too_large(request: Request) -> bool:
+    """True if the request declares a body above MAX_BODY_BYTES."""
+    cl = request.headers.get("content-length")
+    if cl is None:
+        return False
+    try:
+        return int(cl) > MAX_BODY_BYTES
+    except ValueError:
+        return False
 
 
 def _resolve_row(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row | None:
@@ -386,6 +444,18 @@ def create_app(db_path: str | Path) -> FastAPI:
         db_conn.close()
 
     app = FastAPI(title="Karaoke references", version="1", lifespan=_lifespan)
+
+    @app.middleware("http")
+    async def _limit_body(request: Request, call_next):
+        # Reject oversized bodies before Starlette reads them into memory.
+        # (Browsers always send Content-Length for fetch bodies; chunked
+        # uploads without one are not a realistic client here.)
+        if _body_too_large(request):
+            return JSONResponse(
+                status_code=413,
+                content={"detail": "request body too large"},
+            )
+        return await call_next(request)
 
     # CORS: no cross-origin access by default. Every supported deployment is
     # same-origin — the single-process server serves web/dist next to the

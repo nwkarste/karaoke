@@ -143,6 +143,11 @@ CREATE TABLE "references" (
 > the same listener, and the Vite dev server proxies `/api` + `/ws`). If you
 > host the UI on a separate origin (e.g. a static host), set
 > `KARAOKE_CORS_ORIGINS` (comma-separated) to its origin(s).
+>
+> **Payload limits** (the API is unauthenticated): request bodies over 512 MB
+> are rejected with 413; backing tracks are capped at 256 MB decoded, the
+> reference payload at 10 MB, and lyrics at 1 MB (generous for any song —
+> a 10-minute song's reference is ~150 KB and its 192-kbps MP3 track ~14 MB).
 
 ## Sessions (Jackbox-style)
 
