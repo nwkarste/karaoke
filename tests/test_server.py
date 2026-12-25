@@ -330,6 +330,8 @@ def test_session_join_and_broadcast(tmp_path):
                 "playing": False,
                 "queue": [],
                 "restart_seq": 0,
+                "volume": 1.0,
+                "octave": 0,
             },
         }
         # Queue a song: with no current song, it becomes current.
@@ -430,6 +432,43 @@ def test_session_remove_from_queue(tmp_path):
         ws.send_json({"cmd": "restart"})
         state = ws.receive_json()["state"]
         assert state["queue"] == ["c"]
+
+
+def test_session_set_volume_and_octave(tmp_path):
+    client = _client(tmp_path)
+    with client.websocket_connect("/ws/session/TEST") as ws:
+        state = ws.receive_json()["state"]
+        # The shared mixer starts at defaults: full volume, artist's key.
+        assert state["volume"] == 1.0
+        assert state["octave"] == 0
+        # A remote lowers the backing track and drops the key an octave.
+        ws.send_json({"cmd": "set_volume", "value": 0.5})
+        state = ws.receive_json()["state"]
+        assert state["volume"] == 0.5
+        ws.send_json({"cmd": "set_octave", "value": -12})
+        state = ws.receive_json()["state"]
+        assert state["octave"] == -12
+        # Out-of-range values are clamped into the slider ranges, not
+        # rejected (a hostile client can't poison the mixer).
+        ws.send_json({"cmd": "set_volume", "value": 5})
+        state = ws.receive_json()["state"]
+        assert state["volume"] == 1.0
+        ws.send_json({"cmd": "set_octave", "value": 99})
+        state = ws.receive_json()["state"]
+        assert state["octave"] == 24
+        # A non-numeric value is a no-op — no broadcast. A subsequent valid
+        # command (restart) triggers one; the mixer is unchanged, proving
+        # the bad value was dropped.
+        ws.send_json({"cmd": "set_volume", "value": "loud"})
+        ws.send_json({"cmd": "restart"})
+        state = ws.receive_json()["state"]
+        assert state["volume"] == 1.0
+        assert state["octave"] == 24
+        # Setting the same value again is also a no-op.
+        ws.send_json({"cmd": "set_volume", "value": 1.0})
+        ws.send_json({"cmd": "restart"})
+        state = ws.receive_json()["state"]
+        assert state["volume"] == 1.0
 
 
 # --- payload size limits (unauthenticated API: no memory exhaustion) ---

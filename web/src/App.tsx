@@ -62,10 +62,18 @@ export default function App() {
     return '';
   });
   // The URL phones scan to join: plain HTTP (no mic, so no cert). Defaults to
-  // a derivation of the server URL; editable in the QR card.
-  const [phoneBaseUrl, setPhoneBaseUrl] = useState(() =>
-    derivePhoneUrl(serverUrl),
-  );
+  // a derivation of the server URL; editable in the QR card. A stored value
+  // always wins, so an edited LAN IP survives a page reload (the derived
+  // default is only right when the host page is already served on the LAN IP).
+  const [phoneBaseUrl, setPhoneBaseUrl] = useState(() => {
+    try {
+      const stored = localStorage.getItem('karaoke.phoneBaseUrl');
+      if (stored) return stored;
+    } catch {
+      /* ignore */
+    }
+    return derivePhoneUrl(serverUrl);
+  });
   const [songs, setSongs] = useState<Song[]>([]);
   const [serverSong, setServerSong] = useState<Song | null>(null);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
@@ -224,6 +232,17 @@ export default function App() {
     }
   }, []);
 
+  // The phone join URL persists too (karaoke.phoneBaseUrl), so editing it in
+  // the QR card sticks across reloads.
+  const handlePhoneUrl = useCallback((url: string) => {
+    setPhoneBaseUrl(url);
+    try {
+      localStorage.setItem('karaoke.phoneBaseUrl', url);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const loadSongs = useCallback(() => {
     if (!serverUrl) return;
     listSongs(serverUrl)
@@ -326,6 +345,8 @@ export default function App() {
     doRestart,
     doSkip,
     doQueue,
+    doSetVolume,
+    doSetOctave,
     upNextTitle,
   } = useSession({
     serverUrl,
@@ -337,6 +358,10 @@ export default function App() {
     stop,
     restart,
     posRef,
+    volume,
+    transpose,
+    onVolume: setVolume,
+    onTranspose: setTranspose,
   });
 
   // Start a 3-second countdown, then play from song position `from`.
@@ -347,7 +372,7 @@ export default function App() {
         <SessionQR
           code={sessionCode}
           phoneBaseUrl={phoneBaseUrl}
-          onUrlChange={setPhoneBaseUrl}
+          onUrlChange={handlePhoneUrl}
         />
       )}
       <header>
@@ -374,12 +399,12 @@ export default function App() {
         monitorVolume={monitorVolume}
         onMonitorVolume={setMonitorVolume}
         transpose={transpose}
-        onTranspose={setTranspose}
+        onTranspose={doSetOctave}
         error={error}
         offset={offset}
         onOffset={setOffset}
         volume={volume}
-        onVolume={setVolume}
+        onVolume={doSetVolume}
         serverUrl={serverUrl}
         onServerUrl={handleServerUrl}
         onLoadSongs={loadSongs}

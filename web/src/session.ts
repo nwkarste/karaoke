@@ -10,6 +10,10 @@ export interface SessionState {
   playing: boolean;
   queue: string[];
   restart_seq: number;
+  /** Backing-track volume (0..1) — the shared session mixer. */
+  volume: number;
+  /** Transposition in semitones (-24..24); 0 = the artist's key. */
+  octave: number;
 }
 
 export interface SessionCallbacks {
@@ -92,14 +96,16 @@ export class Session {
 
   /**
    * Send a command (e.g. "queue", "play", "pause", "restart", "skip",
-   * "reorder_queue"). `queue` is the new full queue order (for
-   * reorder_queue); `songId` is the target song (for queue/set).
+   * "reorder_queue", "set_volume", "set_octave"). `queue` is the new full
+   * queue order (for reorder_queue); `songId` is the target song (for
+   * queue/set); `value` is the mixer value (for set_volume/set_octave).
    */
-  send(cmd: string, songId?: string, queue?: string[]): void {
+  send(cmd: string, songId?: string, queue?: string[], value?: number): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       const msg: Record<string, unknown> = { cmd };
       if (songId) msg.songId = songId;
       if (queue) msg.queue = queue;
+      if (value !== undefined) msg.value = value;
       this.ws.send(JSON.stringify(msg));
     }
   }

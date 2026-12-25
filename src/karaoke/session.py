@@ -13,6 +13,8 @@ State model:
     playing      whether playback is running
     queue        up-next song ids (FIFO)
     restart_seq  bumped on each restart so the host knows to seek to 0
+    volume       backing-track volume (0..1) — the shared session mixer
+    octave       transposition in semitones (-24..24); 0 = the artist's key
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ class SessionState:
     playing: bool = False
     queue: list[str] = field(default_factory=list)
     restart_seq: int = 0
+    volume: float = 1.0
+    octave: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -34,6 +38,8 @@ class SessionState:
             "playing": self.playing,
             "queue": list(self.queue),
             "restart_seq": self.restart_seq,
+            "volume": self.volume,
+            "octave": self.octave,
         }
 
 
@@ -48,6 +54,7 @@ class Session:
         cmd: str,
         song_id: str | None = None,
         queue: list[str] | None = None,
+        value: Any = None,
     ) -> bool:
         """Apply a command to the state. Returns True if anything changed."""
         s = self.state
@@ -90,6 +97,24 @@ class Session:
         if cmd == "restart":
             s.restart_seq += 1
             return True
+        if cmd in ("set_volume", "set_octave"):
+            # Mixer commands from remotes. The value must be a plain number
+            # (bools are rejected — True would otherwise sneak in as 1);
+            # out-of-range values are clamped into the slider ranges rather
+            # than rejected, so a hostile client can't poison the state.
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return False
+            if cmd == "set_volume":
+                new = min(1.0, max(0.0, float(value)))
+                if new != s.volume:
+                    s.volume = new
+                    return True
+                return False
+            new_octave = min(24, max(-24, int(value)))
+            if new_octave != s.octave:
+                s.octave = new_octave
+                return True
+            return False
         if cmd == "clear_queue":
             if s.queue:
                 s.queue.clear()
@@ -138,19 +163,26 @@ class SessionManager:
 
 def parse_command(
     text: str,
-) -> tuple[str, str | None, list[str] | None]:
-    """Parse an inbound client message into ``(cmd, songId, queue)``.
+) -> tuple[str, str | None, list[str] | None, Any]:
+    """Parse an inbound client message into ``(cmd, songId, queue, value)``.
 
-    Malformed input yields ``("", None, None)`` so callers can ignore it.
+    Malformed input yields ``("", None, None, None)`` so callers can ignore
+    it. ``value`` is the raw payload of the mixer commands (``set_volume``,
+    ``set_octave``); validation and clamping happen in :meth:`Session.apply`.
     """
     try:
         d = json.loads(text)
     except (json.JSONDecodeError, TypeError):
-        return ("", None, None)
+        return ("", None, None, None)
     if not isinstance(d, dict):
-        return ("", None, None)
+        return ("", None, None, None)
     cmd = str(d.get("cmd", "") or "")
     song_id = d.get("songId")
     queue_raw = d.get("queue")
     queue = [str(x) for x in queue_raw] if isinstance(queue_raw, list) else None
-    return (cmd, str(song_id) if song_id else None, queue)
+    return (
+        cmd,
+        str(song_id) if song_id else None,
+        queue,
+        d.get("value"),
+    )

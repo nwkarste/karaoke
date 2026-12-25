@@ -1046,6 +1046,46 @@ button.primary.dirty {
   font-size: 14px;
 }
 
+/* Sound: the shared session mixer (volume + octave), controlled from the
+   phone and applied on the host. */
+.phone-sound {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phone-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.phone-slider-name {
+  flex: none;
+  width: 52px;
+  color: #8b95a5;
+}
+
+/* A taller touch target than the desktop range inputs. */
+.phone-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  accent-color: #2563eb;
+}
+
+.phone-slider input[type='range']:disabled {
+  opacity: 0.5;
+}
+
+.phone-slider-val {
+  flex: none;
+  width: 56px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .phone-add {
   display: flex;
   flex-direction: column;

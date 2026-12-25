@@ -25,6 +25,15 @@ export interface SessionDeps {
   restart: () => void;
   /** The current song position, for play-on-state (a ref, not state). */
   posRef: RefObject<number>;
+  /** The host's current mixer values — used to seed the dedup refs when a
+   *  session starts, so the first state frame resyncs the host to the
+   *  server's mixer instead of silently disagreeing with it. */
+  volume: number;
+  transpose: number;
+  /** Apply a session-driven mixer change to the host's local state
+   *  (backing-track gain / transposed reference). */
+  onVolume: (v: number) => void;
+  onTranspose: (n: number) => void;
 }
 
 export function useSession({
@@ -37,6 +46,10 @@ export function useSession({
   stop,
   restart,
   posRef,
+  volume,
+  transpose,
+  onVolume,
+  onTranspose,
 }: SessionDeps) {
   const [sessionCode, setSessionCode] = useState<string | null>(null);
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
@@ -47,6 +60,8 @@ export function useSession({
   const reconCurrentRef = useRef<string | null>(null);
   const reconPlayingRef = useRef(false);
   const reconRestartRef = useRef(0);
+  const reconVolumeRef = useRef(1.0);
+  const reconOctaveRef = useRef(0);
   const loadingSongRef = useRef(false);
 
   // Reconcile a session state change into real playback.
@@ -89,8 +104,20 @@ export function useSession({
         reconRestartRef.current = st.restart_seq;
         restart();
       }
+      // volume/octave -> the shared session mixer. Apply to the host's local
+      // state (backing-track gain + transposed reference) so the speakers and
+      // the displayed key follow the remotes. Deduped so a re-broadcast of the
+      // same value is a no-op.
+      if (st.volume !== reconVolumeRef.current) {
+        reconVolumeRef.current = st.volume;
+        onVolume(st.volume);
+      }
+      if (st.octave !== reconOctaveRef.current) {
+        reconOctaveRef.current = st.octave;
+        onTranspose(st.octave);
+      }
     },
-    [loadSongAsync, play, stop, restart, posRef, onError],
+    [loadSongAsync, play, stop, restart, posRef, onError, onVolume, onTranspose],
   );
 
   // The Session captures this wrapper once; it always forwards to the latest
@@ -120,7 +147,15 @@ export function useSession({
     reconCurrentRef.current = null;
     reconPlayingRef.current = false;
     reconRestartRef.current = 0;
-  }, [serverUrl, stopSession, onError]);
+    // The server's state is the source of truth for the mixer: on join it
+    // carries fresh defaults (or whatever another remote already set). Seed
+    // the dedup refs with the host's current values so the first state frame
+    // applies the session's mixer to the host — otherwise a host-local value
+    // (e.g. a persisted 0.8 volume) would silently disagree with the
+    // session's and the two mixers would drift apart.
+    reconVolumeRef.current = volume;
+    reconOctaveRef.current = transpose;
+  }, [serverUrl, stopSession, onError, volume, transpose]);
 
   // Close the session on unmount.
   useEffect(() => () => sessionRef.current?.close(), []);
@@ -144,6 +179,28 @@ export function useSession({
   const doQueue = useCallback((id: string) => {
     if (sessionRef.current) sessionRef.current.send('queue', id);
   }, []);
+
+  // Mixer controls: with a session active they push to the server (so every
+  // remote sees the change, and the host reconciles it back); without one they
+  // act on the host locally (M1 mode). The local set is optimistic — the
+  // slider follows the finger while the command round-trips, and the echoed
+  // state is deduped by the reconciler above.
+  const doSetVolume = useCallback(
+    (v: number) => {
+      onVolume(v);
+      if (sessionRef.current)
+        sessionRef.current.send('set_volume', undefined, undefined, v);
+    },
+    [onVolume],
+  );
+  const doSetOctave = useCallback(
+    (n: number) => {
+      onTranspose(n);
+      if (sessionRef.current)
+        sessionRef.current.send('set_octave', undefined, undefined, n);
+    },
+    [onTranspose],
+  );
 
   // Auto-advance: when a song ends with something queued, show the final
   // score briefly, then start the next song. The server's session is still
@@ -176,6 +233,8 @@ export function useSession({
     doRestart,
     doSkip,
     doQueue,
+    doSetVolume,
+    doSetOctave,
     upNextTitle,
   };
 }

@@ -159,11 +159,14 @@ Jackbox shares a game between a console and players' phones.
   appears on screen.
 - Each phone opens the same server URL with `#/phone` (e.g.
   `https://<ip>:8443/#/phone`), types the code, and joins. Phones share the
-  song library (same searchable picker) and can **queue songs** and control
-  playback: **play/pause, restart, skip**.
+  song library (same searchable picker) and can **queue songs**, control
+  playback (**play/pause, restart, skip**), and adjust the shared mixer with
+  **volume** and **octave** sliders — the host's backing-track level and the
+  key the song is sung in (an octave down, say, for a lower voice).
 - The server is the source of truth for the session state (current song,
-  playing, queue) over a WebSocket (`/ws/session/{code}`); the host reconciles
-  state into real playback, and every client sees the same queue.
+  playing, queue, mixer volume/octave) over a WebSocket
+  (`/ws/session/{code}`); the host reconciles state into real playback, and
+  every client sees the same queue and mixer settings.
 - The main page also shows the queue ("Up next") and a **Skip** button; the
   first song you queue becomes the current one, the rest line up behind it.
 
@@ -191,9 +194,9 @@ Then:
 - **Host** opens `https://<ip>:8443/` → microphone works.
 - **Phones** open `http://<ip>:8000/#/phone` → no certificate, no warning.
 
-Both reach the same server, so the session (queue, play/pause) is shared. The
-server must be reachable from the host and the phones on your LAN (bind
-`0.0.0.0`, and open **both** ports in the server's firewall — e.g. on
+Both reach the same server, so the session (queue, play/pause, mixer) is
+shared. The server must be reachable from the host and the phones on your LAN
+(bind `0.0.0.0`, and open **both** ports in the server's firewall — e.g. on
 Ubuntu):
 
 ```sh

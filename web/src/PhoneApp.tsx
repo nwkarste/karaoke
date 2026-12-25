@@ -16,6 +16,14 @@ function songName(songs: Song[], id: string | null): string {
   return s.artist ? `${s.artist} — ${s.title}` : s.title;
 }
 
+/** Semitone shift -> "+1 oct" / "-1 oct" / "0" (the slider only moves in
+ *  whole octaves, matching the host page's octave label). */
+function transposeLabel(semis: number): string {
+  const oct = semis / 12;
+  if (oct === 0) return '0';
+  return `${oct > 0 ? '+' : ''}${oct} oct`;
+}
+
 /**
  * The Jackbox-style phone remote. A separate, mobile-friendly UI that joins a
  * karaoke session by code. It shares the song library (same lookup) and can
@@ -32,6 +40,11 @@ export function PhoneApp() {
   const [error, setError] = useState<string | null>(null);
   const [ytUrl, setYtUrl] = useState('');
   const [ytJob, setYtJob] = useState<ExtractJob | null>(null);
+  // Local mirrors of the shared session mixer, so the sliders follow the
+  // finger while commands round-trip; they are re-synced from session state
+  // in onState (the host or another remote may have changed them).
+  const [vol, setVol] = useState(1);
+  const [oct, setOct] = useState(0);
   const sessionRef = useRef<Session | null>(null);
 
   // Load the song list (for names + the picker). Also called when the picker
@@ -103,7 +116,12 @@ export function PhoneApp() {
     if (!c) return;
     sessionRef.current?.close();
     const s = new Session(c, {
-      onState: (st) => setState(st),
+      onState: (st) => {
+        setState(st);
+        // Keep the mixer mirrors in step with the session.
+        setVol(st.volume);
+        setOct(st.octave);
+      },
       onOpen: () => {
         setConnected(true);
         setError(null);
@@ -125,8 +143,12 @@ export function PhoneApp() {
     setState(null);
   };
 
-  const send = (cmd: string, songId?: string) =>
-    sessionRef.current?.send(cmd, songId);
+  const send = (
+    cmd: string,
+    songId?: string,
+    queue?: string[],
+    value?: number,
+  ) => sessionRef.current?.send(cmd, songId, queue, value);
 
   // Selecting a song from the picker queues it immediately.
   const queueSong = (id: string) => {
@@ -276,6 +298,44 @@ export function PhoneApp() {
         <button className="phone-btn" onClick={() => send('skip')}>
           ⏭ Skip
         </button>
+      </div>
+
+      <div className="phone-sound">
+        <div className="phone-queue-label">Sound</div>
+        <label className="phone-slider">
+          <span className="phone-slider-name">Vol</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={vol}
+            disabled={!connected}
+            onChange={(e) => {
+              const v = parseFloat(e.target.value);
+              setVol(v);
+              send('set_volume', undefined, undefined, v);
+            }}
+          />
+          <span className="phone-slider-val">{Math.round(vol * 100)}%</span>
+        </label>
+        <label className="phone-slider">
+          <span className="phone-slider-name">Octave</span>
+          <input
+            type="range"
+            min={-24}
+            max={24}
+            step={12}
+            value={oct}
+            disabled={!connected}
+            onChange={(e) => {
+              const n = parseInt(e.target.value, 10);
+              setOct(n);
+              send('set_octave', undefined, undefined, n);
+            }}
+          />
+          <span className="phone-slider-val">{transposeLabel(oct)}</span>
+        </label>
       </div>
 
       <div className="phone-queue">
