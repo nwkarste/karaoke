@@ -14,6 +14,13 @@ actual audio — a high fraction of the transcribed words must appear in the
 fetched sheet. When verification is impossible (no transcription, or too
 short to be meaningful), the local lines are kept.
 
+A verified sheet is also re-timed onto the transcript: LRCLIB timestamps
+describe the studio recording, but a YouTube upload often carries an intro
+(or a slightly different master), so the official lines can start a few
+seconds off from where the audio actually sings. The sheet is shifted by
+the median offset of the text-matched lines (kept as-is when no single
+shift is supported).
+
 Uses only the standard library (``http.client``) — no new dependency.
 """
 from __future__ import annotations
@@ -22,6 +29,7 @@ import difflib
 import http.client
 import json
 import re
+import statistics
 import urllib.parse
 from typing import Any
 
@@ -255,6 +263,64 @@ def _timing_aligned(
     return False
 
 
+def estimate_timing_offset(
+    whisper: list[dict],
+    online: list[dict],
+    text_threshold: float = 0.75,
+    tol_s: float = 2.5,
+    min_support_frac: float = 0.5,
+) -> float | None:
+    """Estimate the (whisper - sheet) time offset the two agree on.
+
+    Used to re-time a verified LRCLIB sheet onto the transcription: the
+    sheet is timed to the studio recording, but a YouTube upload often
+    carries an intro (or a different master), so its timestamps can be a
+    few seconds off from where the audio actually sings.
+
+    Every whisper line is text-matched against every sheet line
+    (character similarity >= ``text_threshold``); each matching pair
+    contributes a candidate offset (``whisper.start - sheet.start``). The
+    winning offset is the one the most *distinct* whisper lines agree on
+    within a ``tol_s``-wide window — a vote, not a per-line best match,
+    so a repeated hook (which text-matches many sheet instances) does not
+    distort the estimate. Accepted only when at least two lines support
+    it and they cover ``min_support_frac`` of the text-matched lines; the
+    offset returned is the median of the supporting candidates (robust to
+    stray matches). Returns ``None`` when the evidence is thin or the
+    candidates scatter (a different edit of the song) — the caller then
+    keeps the sheet's own timing.
+    """
+    # (whisper line index, candidate offset) for every text-matched pair.
+    cands: list[tuple[int, float]] = []
+    w_texts = [_norm_text(line.get("text", "")) for line in whisper]
+    o_texts = [_norm_text(line.get("text", "")) for line in online]
+    for i, wt in enumerate(w_texts):
+        if not wt:
+            continue
+        for j, ot in enumerate(o_texts):
+            if not ot:
+                continue
+            if difflib.SequenceMatcher(None, wt, ot).ratio() >= text_threshold:
+                cands.append((i, float(whisper[i]["start"]) - float(online[j]["start"])))
+    if not cands:
+        return None
+    matched = {i for i, _ in cands}
+    # Vote: the candidate offset supported by the most distinct lines.
+    best_support: set[int] = set()
+    best_center: float | None = None
+    for _, center in cands:
+        lo, hi = center - tol_s / 2, center + tol_s / 2
+        support = {i for i, off in cands if lo <= off <= hi}
+        if len(support) > len(best_support):
+            best_support, best_center = support, center
+    if best_center is None or len(best_support) < 2:
+        return None
+    if len(best_support) < min_support_frac * len(matched):
+        return None
+    lo, hi = best_center - tol_s / 2, best_center + tol_s / 2
+    return statistics.median([off for _, off in cands if lo <= off <= hi])
+
+
 def _norm_words(text: str) -> set[str]:
     return {
         tok
@@ -283,6 +349,29 @@ def lyrics_coverage(reference: list[dict], candidate: list[dict]) -> float:
     return len(ref_words & cand_words) / len(ref_words)
 
 
+def _retimed(
+    whisper: list[dict], online: list[dict]
+) -> list[dict[str, Any]]:
+    """Sheet lines re-timed onto the transcript, or the sheet as-is.
+
+    A verified LRCLIB sheet describes the studio recording; the YouTube
+    audio it is verified against may start the song later (an intro) or
+    earlier (a truncated upload), so the sheet's timestamps can be off by
+    a constant amount from the actual singing. When
+    :func:`estimate_timing_offset` finds a single shift the transcript and
+    sheet agree on, every sheet line is shifted by it (text preserved —
+    only the timing moves). Otherwise the sheet keeps its own timestamps:
+    never worse than accepting the sheet un-re-timed.
+    """
+    offset = estimate_timing_offset(whisper, online)
+    if not offset:  # None (no consistent shift) or 0.0 (already aligned)
+        return online
+    return [
+        {**line, "start": line["start"] + offset, "end": line["end"] + offset}
+        for line in online
+    ]
+
+
 def select_lyrics(
     whisper: list[dict] | None,
     candidates: list[tuple[str, str]],
@@ -303,7 +392,10 @@ def select_lyrics(
     :func:`_timing_aligned` (every line must text-match the sheet at one
     consistent offset). When verification fails, the local lines are kept —
     an unverified online match for the wrong song would corrupt the
-    lyrics-aware note gating.
+    lyrics-aware note gating. A verified sheet is also re-timed onto the
+    transcript (:func:`_retimed`): the sheet is shifted onto the audio's
+    actual singing, and left with its own timing when no single shift is
+    supported.
     """
     if not whisper:
         return (None, "none", None)
@@ -321,8 +413,8 @@ def select_lyrics(
         # timing-aligned check (rescues badly transcribed songs: e.g. a
         # 3-line hook transcript that lines up with the official chorus).
         if _timing_aligned(whisper, online):
-            return (online, "lrclib", entry)
+            return (_retimed(whisper, online), "lrclib", entry)
         return (whisper, "whisper", None)
     if lyrics_coverage(whisper, online) >= threshold:
-        return (online, "lrclib", entry)
+        return (_retimed(whisper, online), "lrclib", entry)
     return (whisper, "whisper", None)

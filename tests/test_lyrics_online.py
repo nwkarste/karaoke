@@ -2,12 +2,16 @@
 
 No network access: the HTTP layer is monkeypatched. These tests cover the
 candidate parsing from unreliable "Artist - Song" titles, LRC parsing,
-duration-disambiguated matching, and the verification rule (online lyrics
-are only accepted when they match the local transcription).
+duration-disambiguated matching, the verification rule (online lyrics are
+only accepted when they match the local transcription), and the re-timing
+of a verified sheet onto the transcript.
 """
+import pytest
+
 from karaoke.lyrics_online import (
     _timing_aligned,
     clean_title,
+    estimate_timing_offset,
     fetch_lyrics,
     lyrics_coverage,
     parse_candidates,
@@ -227,10 +231,17 @@ def test_select_lyrics_accepts_verified_online(monkeypatch):
     _mock_online(monkeypatch, _ONLINE_SAME, entry)
     lines, source, meta = select_lyrics(_WHISPER, [("A", "B")])
     assert source == "lrclib"
-    assert lines is _ONLINE_SAME
+    assert lines is not None
+    assert meta is entry
     # The matched entry's canonical metadata is passed through, so the
     # caller can correct an unreliable title/artist.
-    assert meta is entry
+    # The verified sheet is re-timed onto the transcript: every sheet line
+    # here is 1s later than its transcript counterpart, so the whole sheet
+    # shifts 1s earlier (text preserved, timing aligned to the audio).
+    assert [l["text"] for l in lines] == [l["text"] for l in _ONLINE_SAME]
+    assert [l["start"] for l in lines] == pytest.approx(
+        [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]
+    )
 
 
 def test_select_lyrics_rejects_wrong_song(monkeypatch):
@@ -334,8 +345,12 @@ def test_select_lyrics_rescues_short_transcript_via_timing(monkeypatch):
         _SHORT_WHISPER, [("Kelly Clarkson", "Since U Been Gone")]
     )
     assert source == "lrclib"
-    assert lines is _SHORT_SHEET
+    assert lines is not None
     assert meta is entry
+    # Re-timed onto the transcript (~0.96s earlier): the hook lands on the
+    # times Whisper actually heard it.
+    assert [l["text"] for l in lines] == [l["text"] for l in _SHORT_SHEET]
+    assert lines[4]["start"] == pytest.approx(175.84, abs=0.05)
 
 
 def test_select_lyrics_short_transcript_wrong_song_rejected(monkeypatch):
@@ -348,3 +363,100 @@ def test_select_lyrics_short_transcript_wrong_song_rejected(monkeypatch):
     ]
     lines, source, meta = select_lyrics(halluc, [("A", "B")])
     assert (lines, source, meta) == (halluc, "whisper", None)
+
+
+# --- estimate_timing_offset (re-timing a verified sheet) --------------------
+
+
+def test_offset_intro_shift_is_found():
+    # The motivating case: a YouTube intro delays the audio 12s past the
+    # studio-timed sheet. Every line agrees on +12 -> shift by +12.
+    whisper = [
+        {"start": 24.0, "end": 28.0, "text": "take me to the river"},
+        {"start": 30.0, "end": 34.0, "text": "don't let me down now"},
+    ]
+    online = [
+        {"start": 12.0, "end": 16.0, "text": "Take me to the river"},
+        {"start": 18.0, "end": 22.0, "text": "Don't let me down now"},
+    ]
+    assert estimate_timing_offset(whisper, online) == pytest.approx(12.0)
+
+
+def test_offset_stray_match_does_not_move_estimate():
+    # A hallucinated line that text-matches a sheet line at a wildly wrong
+    # offset must not move the median (stray candidates are outvoted).
+    whisper = [
+        {"start": 24.0, "end": 28.0, "text": "take me to the river"},
+        {"start": 30.0, "end": 34.0, "text": "don't let me down now"},
+        {"start": 90.0, "end": 94.0, "text": "take me to the river"},
+    ]
+    online = [
+        {"start": 12.0, "end": 16.0, "text": "Take me to the river"},
+        {"start": 18.0, "end": 22.0, "text": "Don't let me down now"},
+    ]
+    assert estimate_timing_offset(whisper, online) == pytest.approx(12.0)
+
+
+def test_offset_repeated_hook_does_not_distort():
+    # The hook appears many times in the sheet, so one transcript line
+    # contributes several candidate offsets; the vote (most distinct lines
+    # within one window) still finds the uniform +12s shift.
+    whisper = [
+        {"start": 30.0, "end": 34.0, "text": "verse line number one"},
+        {"start": 45.0, "end": 49.0, "text": "since you been gone"},
+    ]
+    online = [
+        {"start": 9.0, "end": 13.0, "text": "Since you been gone"},
+        {"start": 18.0, "end": 22.0, "text": "Verse line number one"},
+        {"start": 21.0, "end": 25.0, "text": "Since you been gone"},
+        {"start": 33.0, "end": 37.0, "text": "Since you been gone"},
+    ]
+    # 30 - 18 = 12 (verse), 45 - 33 = 12 (the hook instance heard).
+    assert estimate_timing_offset(whisper, online) == pytest.approx(12.0)
+
+
+def test_offset_rejects_scattered_matches():
+    # Same song, but the lines land at inconsistent offsets (a different
+    # edit with cuts) -> no single shift is supported -> None.
+    whisper = [
+        {"start": 24.0, "end": 28.0, "text": "take me to the river"},
+        {"start": 60.0, "end": 64.0, "text": "don't let me down now"},
+    ]
+    online = [
+        {"start": 12.0, "end": 16.0, "text": "Take me to the river"},
+        {"start": 18.0, "end": 22.0, "text": "Don't let me down now"},
+    ]
+    assert estimate_timing_offset(whisper, online) is None
+
+
+def test_offset_rejects_single_line():
+    # One match can't establish an offset.
+    whisper = [{"start": 24.0, "end": 28.0, "text": "take me to the river"}]
+    online = [
+        {"start": 12.0, "end": 16.0, "text": "Take me to the river"},
+        {"start": 18.0, "end": 22.0, "text": "Don't let me down now"},
+    ]
+    assert estimate_timing_offset(whisper, online) is None
+
+
+def test_offset_empty_inputs():
+    assert estimate_timing_offset([], _ONLINE_SAME) is None
+    assert estimate_timing_offset(_WHISPER, []) is None
+
+
+def test_select_lyrics_keeps_sheet_timing_when_scattered(monkeypatch):
+    # Verified same song, but the sheet's timing doesn't agree with the
+    # transcript on one shift (a different edit) -> the sheet is accepted
+    # with its own timestamps (the pre-existing behaviour, untouched).
+    entry = {"artistName": "A", "trackName": "B"}
+    scattered = [
+        {"start": 0.0, "end": 2.0, "text": "yellow fade the days"},
+        {"start": 4.0, "end": 6.0, "text": "they are calling your name"},
+        {"start": 9.0, "end": 11.0, "text": "my skin has got your number"},
+        {"start": 15.0, "end": 17.0, "text": "write it on the windows"},
+        {"start": 22.0, "end": 24.0, "text": "sing it till the sun comes up"},
+    ]
+    _mock_online(monkeypatch, scattered, entry)
+    lines, source, meta = select_lyrics(_WHISPER, [("A", "B")])
+    assert source == "lrclib"
+    assert lines is scattered  # no consistent shift -> timing untouched

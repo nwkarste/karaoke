@@ -240,11 +240,16 @@ for that is given a stricter chance: every line must text-match the sheet at
 one consistent time offset (this rescues songs Whisper only half-hears —
 e.g. a 3-line hook transcript that lines up with the official chorus). When
 verification fails (or the lookup misses), the Whisper lyrics are kept. A
-verified match also **corrects the stored title/artist** to the canonical
-ones from the lyrics database (the YouTube title/channel is unreliable —
-and the same song re-added from a different video then merges into one
-row). Lyrics are optional — if no source is available, the song is still
-stored, just without lyrics.
+verified match also **re-times the sheet onto the audio**: YouTube uploads
+often carry an intro (or a slightly different master), so the official
+timestamps can start a few seconds off from where the song actually sings —
+the sheet's lines are shifted by the median time offset of the text-matched
+lines (the sheet keeps its own timing when the offsets don't agree on one
+shift). A verified match also **corrects the stored title/artist** to the
+canonical ones from the lyrics database (the YouTube title/channel is
+unreliable — and the same song re-added from a different video then merges
+into one row). Lyrics are optional — if no source is available, the song is
+still stored, just without lyrics.
 
 ```sh
 # API (used by the phone; you can also call it directly)
