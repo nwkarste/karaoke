@@ -18,6 +18,7 @@ State model:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -130,14 +131,15 @@ class Session:
     async def broadcast(self) -> None:
         """Send the current state to every member, dropping dead sockets."""
         msg = json.dumps({"type": "state", "state": self.state.to_dict()})
-        dead: list[Any] = []
-        for ws in list(self.members):
-            try:
-                await ws.send_text(msg)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.members.discard(ws)
+        members = list(self.members)
+        # Send concurrently: sequential awaits serialize latency across
+        # members (each send blocks on a remote phone's socket).
+        results = await asyncio.gather(
+            *(ws.send_text(msg) for ws in members), return_exceptions=True
+        )
+        for ws, result in zip(members, results, strict=True):
+            if isinstance(result, Exception):
+                self.members.discard(ws)
 
 
 class SessionManager:
