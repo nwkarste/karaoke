@@ -323,7 +323,11 @@ export function usePlayback({
         });
       }
       const pts = pointsRef.current;
-      while (pts.length && pts[0].t < t - PRUNE_PAST) pts.shift();
+      // One splice instead of repeated shift() (each shift is an O(n)
+      // memmove of the whole array, once per dropped point, every frame).
+      let stale = 0;
+      while (stale < pts.length && pts[stale].t < t - PRUNE_PAST) stale++;
+      if (stale > 0) pts.splice(0, stale);
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);

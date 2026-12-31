@@ -138,9 +138,17 @@ export function computeScore(
   } = params;
   const notes = ref.notes;
   const half = pointSpan / 2;
-  // Sort a copy by time so the sweep below is robust to out-of-order points
-  // (the input is left unmutated).
-  const pts = [...points].sort((a, b) => a.t - b.t);
+  // Points arrive in time order except after a seek/reload jumps the
+  // clock backwards. Only pay for a sorted copy when actually unsorted
+  // (one O(n) scan vs O(n log n) sort every 250 ms on ~5.5k points).
+  let sorted = true;
+  for (let i = 1; i < points.length; i++) {
+    if (points[i - 1].t > points[i].t) {
+      sorted = false;
+      break;
+    }
+  }
+  const pts = sorted ? points : [...points].sort((a, b) => a.t - b.t);
 
   // --- Timing: covered fraction of each note's duration ---------------------
   let totalCovered = 0;
