@@ -568,10 +568,12 @@ def test_resolve_row_projections_exclude_track_blob(tmp_path):
             track_format="mp3",
         )
         by_id = _resolve_row(conn, row["id"], "id")
-        assert by_id.keys() == ["id", "slug"]
+        assert by_id is not None
+        assert list(by_id.keys()) == ["id", "slug"]
         by_song = _resolve_row(conn, row["id"], "song")
-        assert "track" not in by_song.keys()
-        assert by_song["has_track"] is True
+        assert by_song is not None
+        assert "track" not in dict(by_song)
+        assert by_song["has_track"] == 1
         assert by_song["data"]
     finally:
         conn.close()
