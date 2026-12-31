@@ -55,16 +55,21 @@ class MicProcessor extends AudioWorkletProcessor {
         }
       }
 
+      // Heartbeat is diagnostics-only (main thread renders it ~once a
+      // second); posting every process() (~344/s) flooded the message
+      // channel. Throttle to every 30th call (~11/s) — still plenty fresh.
       stage = 'heartbeat';
-      this.port.postMessage({
-        debug: {
-          calls: this.calls,
-          inputs: inputs.length,
-          channels: in0 ? in0.length : -1,
-          samples: ch ? ch.length : -1,
-          pos: this.pos,
-        },
-      });
+      if (this.calls % 30 === 0) {
+        this.port.postMessage({
+          debug: {
+            calls: this.calls,
+            inputs: inputs.length,
+            channels: in0 ? in0.length : -1,
+            samples: ch ? ch.length : -1,
+            pos: this.pos,
+          },
+        });
+      }
     } catch (err) {
       // A throw inside process() would otherwise be silent. Name the exact
       // stage + message so we can pinpoint the failing statement.
