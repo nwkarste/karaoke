@@ -184,7 +184,13 @@ export default function App() {
   // The reference shown/scored in edit mode: the edited notes, with the
   // octave slider applied for display. Save always operates on the canonical
   // (untransposed) notes — the display transform never leaks into the file.
-  const activeRef = editing && editRef ? transposeRef(editRef, transpose) : effRef;
+  // Memoized like effRef above: pos updates every RAF frame, and
+  // transposeRef re-maps every frame (24k f0 values) — recomputing it
+  // on every render would dominate the playhead loop while editing.
+  const activeRef = useMemo(
+    () => (editing && editRef ? transposeRef(editRef, transpose) : effRef),
+    [editing, editRef, transpose, effRef],
+  );
 
   const refNote = activeRef ? noteAt(activeRef, pos) : null;
 
