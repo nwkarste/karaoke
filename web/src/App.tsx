@@ -31,8 +31,33 @@ export default function App() {
   const [showDiag, setShowDiag] = useState(false);
   // Mic monitor volume (0..1); 0 = silent, >0 = hear yourself on speakers.
   const [monitorVolume, setMonitorVolume] = useState(0);
-  const [transpose, setTranspose] = useState(0); // semitone shift of the reference
-  const [offset, setOffset] = useState(0); // t_song = t_track + offset
+  // Octave (semitone shift of the reference), remembered across sessions.
+  // A stored value always wins, like volume; clamped to the slider range.
+  const [transpose, setTranspose] = useState(() => {
+    try {
+      const stored = localStorage.getItem('karaoke.octave');
+      if (stored !== null) {
+        const n = parseInt(stored, 10);
+        if (!Number.isNaN(n)) return Math.min(24, Math.max(-24, n));
+      }
+    } catch {
+      /* ignore */
+    }
+    return 0;
+  });
+  // t_song = t_track + offset; remembered across sessions like volume.
+  const [offset, setOffset] = useState(() => {
+    try {
+      const stored = localStorage.getItem('karaoke.offset');
+      if (stored !== null) {
+        const n = parseFloat(stored);
+        if (!Number.isNaN(n)) return n;
+      }
+    } catch {
+      /* ignore */
+    }
+    return 0;
+  });
   // Backing-track volume (0..1), remembered across sessions.
   const [volume, setVolume] = useState(() => {
     try {
@@ -249,6 +274,26 @@ export default function App() {
     }
   }, []);
 
+  // Octave and offset persist too (karaoke.octave / karaoke.offset), so they
+  // stick across reloads. handleTranspose goes to useSession as onTranspose,
+  // so an octave pushed from a phone remote persists as well as a local one.
+  const handleTranspose = useCallback((n: number) => {
+    setTranspose(n);
+    try {
+      localStorage.setItem('karaoke.octave', String(n));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const handleOffset = useCallback((n: number) => {
+    setOffset(n);
+    try {
+      localStorage.setItem('karaoke.offset', String(n));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const loadSongs = useCallback(() => {
     if (!serverUrl) return;
     listSongs(serverUrl)
@@ -367,7 +412,7 @@ export default function App() {
     volume,
     transpose,
     onVolume: setVolume,
-    onTranspose: setTranspose,
+    onTranspose: handleTranspose,
   });
 
   // Start a 3-second countdown, then play from song position `from`.
@@ -408,7 +453,7 @@ export default function App() {
         onTranspose={doSetOctave}
         error={error}
         offset={offset}
-        onOffset={setOffset}
+        onOffset={handleOffset}
         volume={volume}
         onVolume={doSetVolume}
         serverUrl={serverUrl}
