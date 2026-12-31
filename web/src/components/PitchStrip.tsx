@@ -468,14 +468,17 @@ function draw(
     ctx.stroke();
   }
 
-  // Reference f0 curve (subtle).
+  // Reference f0 curve (subtle). Start at the first even index in the
+  // visible window instead of scanning all ~24k frames every draw.
   const { hop, f0 } = ref.frames;
   ctx.strokeStyle = '#334155';
   ctx.beginPath();
   let penDown = false;
-  for (let i = 0; i < f0.length; i += 2) {
+  let i = Math.max(0, Math.ceil((t0 - hop) / hop));
+  if (i % 2 !== 0) i++;
+  for (; i < f0.length; i += 2) {
     const t = i * hop;
-    if (t < t0 - hop || t > t1 + hop) continue;
+    if (t > t1 + hop) break;
     if (f0[i] > 0) {
       if (!penDown) {
         ctx.moveTo(x(t), yHz(f0[i]));
