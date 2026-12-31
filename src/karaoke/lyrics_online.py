@@ -221,11 +221,39 @@ def _norm_text(text: str) -> str:
     return "".join(ch for ch in (text or "").lower() if ch.isalnum())
 
 
+def _match_candidates(
+    whisper: list[dict], online: list[dict], text_threshold: float = 0.75
+) -> list[tuple[int, float]]:
+    """(whisper index, offset) for every text-matching whisper/sheet pair.
+
+    The O(W x O) SequenceMatcher scan both verification passes need;
+    computed once and shared when the caller runs both. A length-ratio
+    prefilter skips pairs whose best possible ratio is below threshold.
+    """
+    cands: list[tuple[int, float]] = []
+    w_texts = [_norm_text(line.get("text", "")) for line in whisper]
+    o_texts = [_norm_text(line.get("text", "")) for line in online]
+    for i, wt in enumerate(w_texts):
+        if not wt:
+            continue
+        for j, ot in enumerate(o_texts):
+            if not ot:
+                continue
+            if 2 * min(len(wt), len(ot)) / (len(wt) + len(ot)) < text_threshold:
+                continue
+            if difflib.SequenceMatcher(None, wt, ot).ratio() >= text_threshold:
+                cands.append(
+                    (i, float(whisper[i]["start"]) - float(online[j]["start"]))
+                )
+    return cands
+
+
 def _timing_aligned(
     whisper: list[dict],
     online: list[dict],
     tol_s: float = 2.5,
     text_threshold: float = 0.75,
+    cands: list[tuple[int, float]] | None = None,
 ) -> bool:
     """True if the transcribed lines line up with the sheet at one offset.
 
@@ -238,18 +266,8 @@ def _timing_aligned(
     (a hook) match many sheet lines, so the check looks for a window of
     width ``tol_s`` covering every transcribed line, not one exact offset.
     """
-    w_texts = [_norm_text(line.get("text", "")) for line in whisper]
-    o_texts = [_norm_text(line.get("text", "")) for line in online]
-    # Candidate (whisper index, offset) pairs for text-matching lines.
-    cands: list[tuple[int, float]] = []
-    for i, wt in enumerate(w_texts):
-        if not wt:
-            continue
-        for j, ot in enumerate(o_texts):
-            if not ot:
-                continue
-            if difflib.SequenceMatcher(None, wt, ot).ratio() >= text_threshold:
-                cands.append((i, float(whisper[i]["start"]) - float(online[j]["start"])))
+    if cands is None:
+        cands = _match_candidates(whisper, online, text_threshold)
     # At least 2 lines are needed to establish a consistent offset.
     if len({i for i, _ in cands}) < 2:
         return False
@@ -269,6 +287,7 @@ def estimate_timing_offset(
     text_threshold: float = 0.75,
     tol_s: float = 2.5,
     min_support_frac: float = 0.5,
+    cands: list[tuple[int, float]] | None = None,
 ) -> float | None:
     """Estimate the (whisper - sheet) time offset the two agree on.
 
@@ -290,18 +309,8 @@ def estimate_timing_offset(
     candidates scatter (a different edit of the song) — the caller then
     keeps the sheet's own timing.
     """
-    # (whisper line index, candidate offset) for every text-matched pair.
-    cands: list[tuple[int, float]] = []
-    w_texts = [_norm_text(line.get("text", "")) for line in whisper]
-    o_texts = [_norm_text(line.get("text", "")) for line in online]
-    for i, wt in enumerate(w_texts):
-        if not wt:
-            continue
-        for j, ot in enumerate(o_texts):
-            if not ot:
-                continue
-            if difflib.SequenceMatcher(None, wt, ot).ratio() >= text_threshold:
-                cands.append((i, float(whisper[i]["start"]) - float(online[j]["start"])))
+    if cands is None:
+        cands = _match_candidates(whisper, online, text_threshold)
     if not cands:
         return None
     matched = {i for i, _ in cands}
@@ -350,7 +359,9 @@ def lyrics_coverage(reference: list[dict], candidate: list[dict]) -> float:
 
 
 def _retimed(
-    whisper: list[dict], online: list[dict]
+    whisper: list[dict],
+    online: list[dict],
+    cands: list[tuple[int, float]] | None = None,
 ) -> list[dict[str, Any]]:
     """Sheet lines re-timed onto the transcript, or the sheet as-is.
 
@@ -363,7 +374,7 @@ def _retimed(
     only the timing moves). Otherwise the sheet keeps its own timestamps:
     never worse than accepting the sheet un-re-timed.
     """
-    offset = estimate_timing_offset(whisper, online)
+    offset = estimate_timing_offset(whisper, online, cands=cands)
     if not offset:  # None (no consistent shift) or 0.0 (already aligned)
         return online
     return [
@@ -412,8 +423,9 @@ def select_lyrics(
         # Too few words for coverage verification — try the stricter
         # timing-aligned check (rescues badly transcribed songs: e.g. a
         # 3-line hook transcript that lines up with the official chorus).
-        if _timing_aligned(whisper, online):
-            return (_retimed(whisper, online), "lrclib", entry)
+        cands = _match_candidates(whisper, online)
+        if _timing_aligned(whisper, online, cands=cands):
+            return (_retimed(whisper, online, cands), "lrclib", entry)
         return (whisper, "whisper", None)
     if lyrics_coverage(whisper, online) >= threshold:
         return (_retimed(whisper, online), "lrclib", entry)
