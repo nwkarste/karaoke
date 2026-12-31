@@ -168,6 +168,8 @@ export function Controls({
           Offset
           <input
             type="number"
+            min={-2}
+            max={0}
             step={0.1}
             value={offset}
             onChange={(e) => onOffset(parseFloat(e.target.value) || 0)}

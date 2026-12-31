@@ -66,7 +66,7 @@ try {
   // key order matches the literal so the frames compare as strings).
   session.send('set_volume', undefined, undefined, 0.5);
   session.send('set_octave', undefined, undefined, -12);
-  session.send('set_offset', undefined, undefined, 1.5);
+  session.send('set_offset', undefined, undefined, -1.5);
   session.send('queue', 'song-1');
   eq(ws.sent.length, 4, 'four frames sent');
   eq(
@@ -81,7 +81,7 @@ try {
   );
   eq(
     ws.sent[2],
-    JSON.stringify({ cmd: 'set_offset', value: 1.5 }),
+    JSON.stringify({ cmd: 'set_offset', value: -1.5 }),
     'set_offset carries value',
   );
   eq(
@@ -101,14 +101,14 @@ try {
         restart_seq: 0,
         volume: 0.4,
         octave: 12,
-        offset: 1.5,
+        offset: -1.5,
       },
     }),
   });
   eq(received.length, 1, 'state frame delivered to onState');
   eq(received[0].volume, 0.4, 'state carries volume');
   eq(received[0].octave, 12, 'state carries octave');
-  eq(received[0].offset, 1.5, 'state carries offset');
+  eq(received[0].offset, -1.5, 'state carries offset');
   session.close();
 } finally {
   globalThis.WebSocket = OrigWebSocket;

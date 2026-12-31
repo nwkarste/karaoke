@@ -213,9 +213,13 @@ export function useSession({
   );
   const doSetOffset = useCallback(
     (n: number) => {
-      onOffset(n);
+      // The offset only compensates mic-vs-track lag (-2..0s); quantize to
+      // 0.1s increments, like the host's offset field (step=0.1), so the
+      // optimistic local set and the server echo agree exactly.
+      const q = Math.min(0, Math.max(-2, Math.round(n * 10) / 10));
+      onOffset(q);
       if (sessionRef.current)
-        sessionRef.current.send('set_offset', undefined, undefined, n);
+        sessionRef.current.send('set_offset', undefined, undefined, q);
     },
     [onOffset],
   );

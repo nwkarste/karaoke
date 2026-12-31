@@ -369,13 +369,15 @@ export function PhoneApp() {
             <span className="phone-slider-name">Offset</span>
             <input
               type="range"
-              min={-30}
-              max={30}
+              min={-2}
+              max={0}
               step={0.1}
               value={off}
               disabled={!connected}
               onChange={(e) => {
-                const n = parseFloat(e.target.value);
+                // Quantize to 0.1s increments (step above), like the host's
+                // offset field — range inputs can emit float noise (2.0999…).
+                const n = Math.round(parseFloat(e.target.value) * 10) / 10;
                 setOff(n);
                 send('set_offset', undefined, undefined, n);
               }}

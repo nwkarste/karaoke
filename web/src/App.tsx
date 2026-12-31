@@ -46,12 +46,15 @@ export default function App() {
     return 0;
   });
   // t_song = t_track + offset; remembered across sessions like volume.
+  // The offset only compensates mic-vs-track lag, so it lives in -2..0s;
+  // a stored value outside that range (from before the range was narrowed)
+  // is clamped back into it.
   const [offset, setOffset] = useState(() => {
     try {
       const stored = localStorage.getItem('karaoke.offset');
       if (stored !== null) {
         const n = parseFloat(stored);
-        if (!Number.isNaN(n)) return n;
+        if (!Number.isNaN(n)) return Math.min(0, Math.max(-2, n));
       }
     } catch {
       /* ignore */

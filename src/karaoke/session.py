@@ -15,7 +15,7 @@ State model:
     restart_seq  bumped on each restart so the host knows to seek to 0
     volume       backing-track volume (0..1) — the shared session mixer
     octave       transposition in semitones (-24..24); 0 = the artist's key
-    offset       track->song time offset in seconds (-30..30); 0 = in sync
+    offset       track->song time offset in seconds (-2..0); 0 = in sync
 """
 from __future__ import annotations
 
@@ -115,7 +115,11 @@ class Session:
                     return True
                 return False
             if cmd == "set_offset":
-                new_offset = min(30.0, max(-30.0, float(value)))
+                # The offset only compensates mic-vs-track lag, so it lives
+                # in -2..0s. Quantize to 0.1s increments, like the host's
+                # offset field (step=0.1), so slider float noise never
+                # reaches the state.
+                new_offset = round(min(0.0, max(-2.0, float(value))), 1)
                 if new_offset != s.offset:
                     s.offset = new_offset
                     return True
