@@ -8,6 +8,7 @@ unaware of which source produced the lyrics.
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,26 @@ _INSTRUMENTAL_PLACEHOLDERS = {
     "instrumentalmusic",
     "nolyrics",
 }
+
+# WhisperModel construction loads the (large) model weights from disk;
+# the server's extraction worker processes jobs sequentially, so reuse one
+# instance per (size, device, compute_type). Keyed also on the class so a
+# replaced/patched WhisperModel is not served a stale instance.
+_whisper_models: dict[tuple[str, str, str, object], Any] = {}
+_whisper_lock = threading.Lock()
+
+
+def _get_whisper_model(model_cls, size: str, device: str, compute_type: str) -> Any:
+    key = (size, device, compute_type, model_cls)
+    model = _whisper_models.get(key)
+    if model is None:
+        with _whisper_lock:
+            model = _whisper_models.get(key)
+            if model is None:
+                model = model_cls(size, device=device, compute_type=compute_type)
+                _whisper_models[key] = model
+    return model
+
 
 # A single lyric line should not span more than this many seconds. Longer
 # "lines" are almost always instrumental sections that Whisper hallucinates a
@@ -75,7 +96,7 @@ def transcribe(
     # (it has produced all-Russian transcripts for English songs). Override
     # with $KARAOKE_WHISPER_LANGUAGE for non-English songs.
     lang = language or os.environ.get("KARAOKE_WHISPER_LANGUAGE", "en")
-    model = WhisperModel(size, device="cpu", compute_type="int8")
+    model = _get_whisper_model(WhisperModel, size, "cpu", "int8")
     audio = path if isinstance(path, np.ndarray) else str(path)
     # Uses faster-whisper's default temperature (the fallback list
     # [0.0, 0.2, ...]). This produces more complete lyrics than temperature=0

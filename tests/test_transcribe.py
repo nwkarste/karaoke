@@ -185,3 +185,22 @@ def test_transcribe_drops_punctuation_only_lines(monkeypatch):
     ]
 
 
+
+
+def test_transcribe_reuses_whisper_model(monkeypatch):
+    constructions = []
+
+    class _CountingModel:
+        def __init__(self, size, device=None, compute_type=None):
+            constructions.append((size, device, compute_type))
+
+        def transcribe(self, path, language=None, temperature=None, **kw):
+            return iter([_Seg(0.0, 2.0, "hello")]), object()
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=_CountingModel)
+    )
+    assert transcribe("/nonexistent.mp3") == [{"start": 0.0, "end": 2.0, "text": "hello"}]
+    assert transcribe("/nonexistent.mp3") == [{"start": 0.0, "end": 2.0, "text": "hello"}]
+    # Second call must reuse the cached model, not reload weights.
+    assert constructions == [("medium", "cpu", "int8")]
