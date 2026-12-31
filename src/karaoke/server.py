@@ -11,6 +11,7 @@ is derived from artist+title for clean, stable URLs.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -305,6 +306,38 @@ def _decode_track(b64: str | None) -> bytes | None:
 def _b64_decoded_len(b64: str) -> int:
     """Upper bound on len(base64.b64decode(b64)) without decoding."""
     return len(b64) * 3 // 4
+
+
+def _parse_range(header: str, length: int) -> tuple[int, int] | None:
+    """Parse a single ``bytes=start-end`` Range header.
+
+    Returns the inclusive (start, end) byte range, or None if the header
+    is malformed (caller serves the full body). Raises ValueError if the
+    range is syntactically valid but unsatisfiable (start >= length).
+    """
+    if not header.startswith("bytes="):
+        return None
+    spec = header[6:].strip()
+    if "," in spec or "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            suffix = int(end_s)
+            if suffix <= 0:
+                return None
+            start = max(0, length - suffix)
+            end = length - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else length - 1
+    except ValueError:
+        return None
+    if start < 0 or end < start:
+        return None
+    if start >= length:
+        raise ValueError("range not satisfiable")
+    return start, min(end, length - 1)
 
 
 def _body_too_large(request: Request) -> bool:
@@ -641,7 +674,11 @@ def create_app(db_path: str | Path) -> FastAPI:
         return None
 
     @app.get("/api/references/{ref_id}/track")
-    def get_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
+    def get_track(
+        ref_id: str,
+        request: Request,
+        db: sqlite3.Connection = Depends(get_db),
+    ):
         id_row = fetch_id(db, ref_id)
         row = db.execute(
             'SELECT track, track_format FROM "references" WHERE id = ?',
@@ -649,10 +686,43 @@ def create_app(db_path: str | Path) -> FastAPI:
         ).fetchone()
         if row is None or row["track"] is None:
             raise HTTPException(status_code=404, detail="no backing track")
+        data = bytes(row["track"])
         fmt = (row["track_format"] or "wav").lower()
+        etag = '"' + hashlib.sha256(data).hexdigest() + '"'
+        headers = {
+            "ETag": etag,
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=3600, must-revalidate",
+        }
+        inm = request.headers.get("if-none-match", "")
+        candidates = [c.strip().removeprefix("W/") for c in inm.split(",")]
+        if "*" in candidates or etag in candidates:
+            return Response(status_code=304, headers=headers)
+        range_header = request.headers.get("range")
+        if range_header and request.headers.get("if-range", etag) == etag:
+            try:
+                parsed = _parse_range(range_header, len(data))
+            except ValueError:
+                return Response(
+                    status_code=416,
+                    headers={**headers, "Content-Range": f"bytes */{len(data)}"},
+                )
+            if parsed is not None:
+                start, end = parsed
+                return Response(
+                    content=data[start : end + 1],
+                    status_code=206,
+                    media_type=_MEDIA.get(fmt, "application/octet-stream"),
+                    headers={
+                        **headers,
+                        "Content-Range": f"bytes {start}-{end}/{len(data)}",
+                        "Content-Length": str(end - start + 1),
+                    },
+                )
         return Response(
-            content=row["track"],
+            content=data,
             media_type=_MEDIA.get(fmt, "application/octet-stream"),
+            headers={**headers, "Content-Length": str(len(data))},
         )
 
     @app.put("/api/references/{ref_id}/track")

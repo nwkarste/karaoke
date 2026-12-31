@@ -577,3 +577,47 @@ def test_resolve_row_projections_exclude_track_blob(tmp_path):
         assert by_song["data"]
     finally:
         conn.close()
+
+
+def test_track_etag_and_range(tmp_path):
+    client = _client(tmp_path)
+    payload = {
+        "title": "Song",
+        "artist": "Artist",
+        "reference": _sample_ref(),
+        "track": base64.b64encode(b"0123456789").decode(),
+        "track_format": "mp3",
+    }
+    created = client.post("/api/references", json=payload)
+    ref_id = created.json()["id"]
+
+    full = client.get(f"/api/references/{ref_id}/track")
+    assert full.status_code == 200
+    assert full.content == b"0123456789"
+    etag = full.headers["etag"]
+    assert full.headers["cache-control"]
+    assert full.headers["accept-ranges"] == "bytes"
+
+    cached = client.get(
+        f"/api/references/{ref_id}/track", headers={"If-None-Match": etag}
+    )
+    assert cached.status_code == 304
+    assert cached.content == b""
+
+    ranged = client.get(
+        f"/api/references/{ref_id}/track", headers={"Range": "bytes=2-4"}
+    )
+    assert ranged.status_code == 206
+    assert ranged.content == b"234"
+    assert ranged.headers["content-range"] == "bytes 2-4/10"
+
+    suffix = client.get(
+        f"/api/references/{ref_id}/track", headers={"Range": "bytes=-3"}
+    )
+    assert suffix.status_code == 206
+    assert suffix.content == b"789"
+
+    bad = client.get(
+        f"/api/references/{ref_id}/track", headers={"Range": "bytes=99-100"}
+    )
+    assert bad.status_code == 416
