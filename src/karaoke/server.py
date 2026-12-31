@@ -177,8 +177,8 @@ def _duration_of(ref: dict[str, Any]) -> float:
 
 
 def _row_to_song(row: sqlite3.Row, with_reference: bool = False) -> dict[str, Any]:
-    # The list query provides lightweight `has_track`/`has_lyrics` bools; the
-    # detail queries (SELECT *) carry the actual `track` BLOB and `lyrics`.
+    # Queries provide lightweight `has_track`/`has_lyrics` bools instead of
+    # the track BLOB; `data`/`lyrics` are present for with_reference reads.
     keys = row.keys()
     has_track = (
         row["track"] is not None if "track" in keys else bool(row["has_track"])
@@ -318,26 +318,59 @@ def _body_too_large(request: Request) -> bool:
         return False
 
 
-def _resolve_row(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row | None:
+def _resolve_row(
+    conn: sqlite3.Connection, ref_id: str, columns: str = "song"
+) -> sqlite3.Row | None:
     """Look up a row by integer id, falling back to the slug alias.
 
     Both forms are accepted so URLs can stay human-readable
     (``/api/references/the-beatles-let-it-be`` as well as ``/api/references/1``).
+    ``columns`` selects a literal projection: ``"id"`` (existence only, no
+    track BLOB), ``"song"`` (metadata + reference, no track BLOB), or ``"*``.
     """
-    row = None
+    if columns == "id":
+        if ref_id.isdigit():
+            row = conn.execute(
+                'SELECT id, slug FROM "references" WHERE id = ?', (int(ref_id),)
+            ).fetchone()
+            if row is not None:
+                return row
+        return conn.execute(
+            'SELECT id, slug FROM "references" WHERE slug = ?', (ref_id,)
+        ).fetchone()
+    if columns == "song":
+        if ref_id.isdigit():
+            row = conn.execute(
+                'SELECT id, slug, title, artist, duration, created_at, '
+                'updated_at, (track IS NOT NULL) AS has_track, track_format, '
+                '(lyrics IS NOT NULL) AS has_lyrics, data, lyrics '
+                'FROM "references" WHERE id = ?',
+                (int(ref_id),),
+            ).fetchone()
+            if row is not None:
+                return row
+        return conn.execute(
+            'SELECT id, slug, title, artist, duration, created_at, '
+            'updated_at, (track IS NOT NULL) AS has_track, track_format, '
+            '(lyrics IS NOT NULL) AS has_lyrics, data, lyrics '
+            'FROM "references" WHERE slug = ?',
+            (ref_id,),
+        ).fetchone()
     if ref_id.isdigit():
         row = conn.execute(
             'SELECT * FROM "references" WHERE id = ?', (int(ref_id),)
         ).fetchone()
-    if row is None:
-        row = conn.execute(
-            'SELECT * FROM "references" WHERE slug = ?', (ref_id,)
-        ).fetchone()
-    return row
+        if row is not None:
+            return row
+    return conn.execute(
+        'SELECT * FROM "references" WHERE slug = ?', (ref_id,)
+    ).fetchone()
 
 
-def _fetch_row(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
-    row = _resolve_row(conn, ref_id)
+def _fetch_row(
+    conn: sqlite3.Connection, ref_id: str, columns: str = "song"
+) -> sqlite3.Row:
+    row = _resolve_row(conn, ref_id, columns)
     if row is None:
         raise KeyError(ref_id)
     return row
@@ -483,7 +516,15 @@ def create_app(db_path: str | Path) -> FastAPI:
             yield db_conn
 
     def fetch(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
-        row = _resolve_row(conn, ref_id)
+        # "song" projection: metadata + reference, never the track BLOB.
+        row = _resolve_row(conn, ref_id, "song")
+        if row is None:
+            raise HTTPException(status_code=404, detail="reference not found")
+        return row
+
+    def fetch_id(conn: sqlite3.Connection, ref_id: str) -> sqlite3.Row:
+        # Existence check only: id/slug, no BLOB, no reference payload.
+        row = _resolve_row(conn, ref_id, "id")
         if row is None:
             raise HTTPException(status_code=404, detail="reference not found")
         return row
@@ -553,7 +594,7 @@ def create_app(db_path: str | Path) -> FastAPI:
     def update_reference(
         ref_id: str, payload: SongPayload, db: sqlite3.Connection = Depends(get_db)
     ):
-        row = fetch(db, ref_id)  # 404 if missing
+        row = fetch_id(db, ref_id)  # 404 if missing
         now = now_iso()
         duration = _duration_of(payload.reference)
         # The lyrics are edited alongside the notes in the web app; persist them
@@ -594,17 +635,19 @@ def create_app(db_path: str | Path) -> FastAPI:
 
     @app.delete("/api/references/{ref_id}", status_code=204)
     def delete_reference(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
-        row = _resolve_row(db, ref_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail="reference not found")
+        row = fetch_id(db, ref_id)  # 404 if missing
         db.execute('DELETE FROM "references" WHERE id = ?', (row["id"],))
         db.commit()
         return None
 
     @app.get("/api/references/{ref_id}/track")
     def get_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
-        row = fetch(db, ref_id)
-        if row["track"] is None:
+        id_row = fetch_id(db, ref_id)
+        row = db.execute(
+            'SELECT track, track_format FROM "references" WHERE id = ?',
+            (id_row["id"],),
+        ).fetchone()
+        if row is None or row["track"] is None:
             raise HTTPException(status_code=404, detail="no backing track")
         fmt = (row["track_format"] or "wav").lower()
         return Response(
@@ -616,7 +659,7 @@ def create_app(db_path: str | Path) -> FastAPI:
     def update_track(
         ref_id: str, payload: TrackPayload, db: sqlite3.Connection = Depends(get_db)
     ):
-        row = fetch(db, ref_id)  # 404 if missing
+        row = fetch_id(db, ref_id)  # 404 if missing
         now = now_iso()
         db.execute(
             'UPDATE "references" SET track = ?, track_format = ?, updated_at = ? '
@@ -628,7 +671,7 @@ def create_app(db_path: str | Path) -> FastAPI:
 
     @app.delete("/api/references/{ref_id}/track", status_code=204)
     def delete_track(ref_id: str, db: sqlite3.Connection = Depends(get_db)):
-        row = fetch(db, ref_id)  # 404 if missing
+        row = fetch_id(db, ref_id)  # 404 if missing
         now = now_iso()
         db.execute(
             'UPDATE "references" SET track = NULL, track_format = NULL, '

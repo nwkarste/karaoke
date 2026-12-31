@@ -552,3 +552,26 @@ def test_lyrics_size_limit(tmp_path, monkeypatch):
         },
     )
     assert r.status_code == 422
+
+
+def test_resolve_row_projections_exclude_track_blob(tmp_path):
+    from karaoke.server import _resolve_row, upsert_song
+
+    conn = connect(tmp_path / "t.db")
+    try:
+        row = upsert_song(
+            conn,
+            title="Song",
+            artist="Artist",
+            reference=_sample_ref(),
+            track=b"track-bytes",
+            track_format="mp3",
+        )
+        by_id = _resolve_row(conn, row["id"], "id")
+        assert by_id.keys() == ["id", "slug"]
+        by_song = _resolve_row(conn, row["id"], "song")
+        assert "track" not in by_song.keys()
+        assert by_song["has_track"] is True
+        assert by_song["data"]
+    finally:
+        conn.close()
