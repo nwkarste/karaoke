@@ -30,10 +30,12 @@ export interface SessionDeps {
    *  server's mixer instead of silently disagreeing with it. */
   volume: number;
   transpose: number;
+  offset: number;
   /** Apply a session-driven mixer change to the host's local state
-   *  (backing-track gain / transposed reference). */
+   *  (backing-track gain / transposed reference / time offset). */
   onVolume: (v: number) => void;
   onTranspose: (n: number) => void;
+  onOffset: (n: number) => void;
 }
 
 export function useSession({
@@ -48,8 +50,10 @@ export function useSession({
   posRef,
   volume,
   transpose,
+  offset,
   onVolume,
   onTranspose,
+  onOffset,
 }: SessionDeps) {
   const [sessionCode, setSessionCode] = useState<string | null>(null);
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
@@ -62,6 +66,7 @@ export function useSession({
   const reconRestartRef = useRef(0);
   const reconVolumeRef = useRef(1.0);
   const reconOctaveRef = useRef(0);
+  const reconOffsetRef = useRef(0);
   const loadingSongRef = useRef(false);
 
   // Reconcile a session state change into real playback.
@@ -116,8 +121,12 @@ export function useSession({
         reconOctaveRef.current = st.octave;
         onTranspose(st.octave);
       }
+      if (st.offset !== reconOffsetRef.current) {
+        reconOffsetRef.current = st.offset;
+        onOffset(st.offset);
+      }
     },
-    [loadSongAsync, play, stop, restart, posRef, onError, onVolume, onTranspose],
+    [loadSongAsync, play, stop, restart, posRef, onError, onVolume, onTranspose, onOffset],
   );
 
   // The Session captures this wrapper once; it always forwards to the latest
@@ -155,7 +164,8 @@ export function useSession({
     // session's and the two mixers would drift apart.
     reconVolumeRef.current = volume;
     reconOctaveRef.current = transpose;
-  }, [serverUrl, stopSession, onError, volume, transpose]);
+    reconOffsetRef.current = offset;
+  }, [serverUrl, stopSession, onError, volume, transpose, offset]);
 
   // Close the session on unmount.
   useEffect(() => () => sessionRef.current?.close(), []);
@@ -201,6 +211,14 @@ export function useSession({
     },
     [onTranspose],
   );
+  const doSetOffset = useCallback(
+    (n: number) => {
+      onOffset(n);
+      if (sessionRef.current)
+        sessionRef.current.send('set_offset', undefined, undefined, n);
+    },
+    [onOffset],
+  );
 
   // Auto-advance: when a song ends with something queued, show the final
   // score briefly, then start the next song. The server's session is still
@@ -235,6 +253,7 @@ export function useSession({
     doQueue,
     doSetVolume,
     doSetOctave,
+    doSetOffset,
     upNextTitle,
   };
 }

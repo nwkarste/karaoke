@@ -24,6 +24,12 @@ function transposeLabel(semis: number): string {
   return `${oct > 0 ? '+' : ''}${oct} oct`;
 }
 
+/** Seconds -> "+1.2s" / "-2.0s" / "0.0s" (the slider only moves in 0.1s). */
+function offsetLabel(seconds: number): string {
+  const n = seconds === 0 ? 0 : seconds; // normalize -0
+  return `${n > 0 ? '+' : ''}${n.toFixed(1)}s`;
+}
+
 /**
  * The Jackbox-style phone remote. A separate, mobile-friendly UI that joins a
  * karaoke session by code. It shares the song library (same lookup) and can
@@ -45,6 +51,9 @@ export function PhoneApp() {
   // in onState (the host or another remote may have changed them).
   const [vol, setVol] = useState(1);
   const [oct, setOct] = useState(0);
+  const [off, setOff] = useState(0);
+  // The mixer sliders live behind a gear button so the page stays uncluttered.
+  const [showSettings, setShowSettings] = useState(false);
   const sessionRef = useRef<Session | null>(null);
 
   // Load the song list (for names + the picker). Also called when the picker
@@ -121,6 +130,7 @@ export function PhoneApp() {
         // Keep the mixer mirrors in step with the session.
         setVol(st.volume);
         setOct(st.octave);
+        setOff(st.offset);
       },
       onOpen: () => {
         setConnected(true);
@@ -141,6 +151,7 @@ export function PhoneApp() {
     setJoinedCode(null);
     setConnected(false);
     setState(null);
+    setShowSettings(false);
   };
 
   const send = (
@@ -270,6 +281,14 @@ export function PhoneApp() {
         <span className={`phone-dot ${connected ? 'on' : 'off'}`}>
           {connected ? 'connected' : 'reconnecting…'}
         </span>
+        <button
+          className="phone-btn phone-settings-btn"
+          onClick={() => setShowSettings((v) => !v)}
+          aria-label="Settings"
+          aria-expanded={showSettings}
+        >
+          ⚙
+        </button>
         <button className="phone-btn" onClick={leave}>
           Leave
         </button>
@@ -300,43 +319,71 @@ export function PhoneApp() {
         </button>
       </div>
 
-      <div className="phone-sound">
-        <div className="phone-queue-label">Sound</div>
-        <label className="phone-slider">
-          <span className="phone-slider-name">Vol</span>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={vol}
-            disabled={!connected}
-            onChange={(e) => {
-              const v = parseFloat(e.target.value);
-              setVol(v);
-              send('set_volume', undefined, undefined, v);
-            }}
-          />
-          <span className="phone-slider-val">{Math.round(vol * 100)}%</span>
-        </label>
-        <label className="phone-slider">
-          <span className="phone-slider-name">Octave</span>
-          <input
-            type="range"
-            min={-24}
-            max={24}
-            step={12}
-            value={oct}
-            disabled={!connected}
-            onChange={(e) => {
-              const n = parseInt(e.target.value, 10);
-              setOct(n);
-              send('set_octave', undefined, undefined, n);
-            }}
-          />
-          <span className="phone-slider-val">{transposeLabel(oct)}</span>
-        </label>
-      </div>
+      {showSettings && (
+        <div className="phone-settings">
+          <div className="phone-settings-header">
+            <span className="phone-queue-label">Settings</span>
+            <button
+              className="phone-settings-close"
+              onClick={() => setShowSettings(false)}
+              aria-label="Close settings"
+            >
+              ×
+            </button>
+          </div>
+          <label className="phone-slider">
+            <span className="phone-slider-name">Vol</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={vol}
+              disabled={!connected}
+              onChange={(e) => {
+                const v = parseFloat(e.target.value);
+                setVol(v);
+                send('set_volume', undefined, undefined, v);
+              }}
+            />
+            <span className="phone-slider-val">{Math.round(vol * 100)}%</span>
+          </label>
+          <label className="phone-slider">
+            <span className="phone-slider-name">Octave</span>
+            <input
+              type="range"
+              min={-24}
+              max={24}
+              step={12}
+              value={oct}
+              disabled={!connected}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10);
+                setOct(n);
+                send('set_octave', undefined, undefined, n);
+              }}
+            />
+            <span className="phone-slider-val">{transposeLabel(oct)}</span>
+          </label>
+          <label className="phone-slider">
+            <span className="phone-slider-name">Offset</span>
+            <input
+              type="range"
+              min={-30}
+              max={30}
+              step={0.1}
+              value={off}
+              disabled={!connected}
+              onChange={(e) => {
+                const n = parseFloat(e.target.value);
+                setOff(n);
+                send('set_offset', undefined, undefined, n);
+              }}
+            />
+            <span className="phone-slider-val">{offsetLabel(off)}</span>
+          </label>
+        </div>
+      )}
 
       <div className="phone-queue">
         <div className="phone-queue-label">Up next</div>

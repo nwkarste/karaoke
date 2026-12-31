@@ -398,6 +398,7 @@ export default function App() {
     doQueue,
     doSetVolume,
     doSetOctave,
+    doSetOffset,
     upNextTitle,
   } = useSession({
     serverUrl,
@@ -411,8 +412,10 @@ export default function App() {
     posRef,
     volume,
     transpose,
+    offset,
     onVolume: setVolume,
     onTranspose: handleTranspose,
+    onOffset: handleOffset,
   });
 
   // Start a 3-second countdown, then play from song position `from`.
@@ -453,7 +456,7 @@ export default function App() {
         onTranspose={doSetOctave}
         error={error}
         offset={offset}
-        onOffset={handleOffset}
+        onOffset={doSetOffset}
         volume={volume}
         onVolume={doSetVolume}
         serverUrl={serverUrl}

@@ -14,6 +14,8 @@ export interface SessionState {
   volume: number;
   /** Transposition in semitones (-24..24); 0 = the artist's key. */
   octave: number;
+  /** Track->song time offset in seconds (-30..30); 0 = in sync. */
+  offset: number;
 }
 
 export interface SessionCallbacks {
@@ -96,9 +98,10 @@ export class Session {
 
   /**
    * Send a command (e.g. "queue", "play", "pause", "restart", "skip",
-   * "reorder_queue", "set_volume", "set_octave"). `queue` is the new full
-   * queue order (for reorder_queue); `songId` is the target song (for
-   * queue/set); `value` is the mixer value (for set_volume/set_octave).
+   * "reorder_queue", "set_volume", "set_octave", "set_offset"). `queue`
+   * is the new full queue order (for reorder_queue); `songId` is the target
+   * song (for queue/set); `value` is the mixer value (for set_volume /
+   * set_octave / set_offset).
    */
   send(cmd: string, songId?: string, queue?: string[], value?: number): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {

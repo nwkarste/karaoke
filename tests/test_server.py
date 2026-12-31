@@ -332,6 +332,7 @@ def test_session_join_and_broadcast(tmp_path):
                 "restart_seq": 0,
                 "volume": 1.0,
                 "octave": 0,
+                "offset": 0.0,
             },
         }
         # Queue a song: with no current song, it becomes current.
@@ -434,20 +435,26 @@ def test_session_remove_from_queue(tmp_path):
         assert state["queue"] == ["c"]
 
 
-def test_session_set_volume_and_octave(tmp_path):
+def test_session_set_volume_octave_and_offset(tmp_path):
     client = _client(tmp_path)
     with client.websocket_connect("/ws/session/TEST") as ws:
         state = ws.receive_json()["state"]
-        # The shared mixer starts at defaults: full volume, artist's key.
+        # The shared mixer starts at defaults: full volume, artist's key,
+        # no time offset.
         assert state["volume"] == 1.0
         assert state["octave"] == 0
-        # A remote lowers the backing track and drops the key an octave.
+        assert state["offset"] == 0.0
+        # A remote lowers the backing track, drops the key an octave, and
+        # shifts the track by 1.2s.
         ws.send_json({"cmd": "set_volume", "value": 0.5})
         state = ws.receive_json()["state"]
         assert state["volume"] == 0.5
         ws.send_json({"cmd": "set_octave", "value": -12})
         state = ws.receive_json()["state"]
         assert state["octave"] == -12
+        ws.send_json({"cmd": "set_offset", "value": 1.2})
+        state = ws.receive_json()["state"]
+        assert state["offset"] == 1.2
         # Out-of-range values are clamped into the slider ranges, not
         # rejected (a hostile client can't poison the mixer).
         ws.send_json({"cmd": "set_volume", "value": 5})
@@ -456,6 +463,9 @@ def test_session_set_volume_and_octave(tmp_path):
         ws.send_json({"cmd": "set_octave", "value": 99})
         state = ws.receive_json()["state"]
         assert state["octave"] == 24
+        ws.send_json({"cmd": "set_offset", "value": -99})
+        state = ws.receive_json()["state"]
+        assert state["offset"] == -30.0
         # A non-numeric value is a no-op — no broadcast. A subsequent valid
         # command (restart) triggers one; the mixer is unchanged, proving
         # the bad value was dropped.
@@ -464,6 +474,7 @@ def test_session_set_volume_and_octave(tmp_path):
         state = ws.receive_json()["state"]
         assert state["volume"] == 1.0
         assert state["octave"] == 24
+        assert state["offset"] == -30.0
         # Setting the same value again is also a no-op.
         ws.send_json({"cmd": "set_volume", "value": 1.0})
         ws.send_json({"cmd": "restart"})

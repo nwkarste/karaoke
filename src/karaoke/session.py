@@ -15,6 +15,7 @@ State model:
     restart_seq  bumped on each restart so the host knows to seek to 0
     volume       backing-track volume (0..1) — the shared session mixer
     octave       transposition in semitones (-24..24); 0 = the artist's key
+    offset       track->song time offset in seconds (-30..30); 0 = in sync
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ class SessionState:
     restart_seq: int = 0
     volume: float = 1.0
     octave: int = 0
+    offset: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -41,6 +43,7 @@ class SessionState:
             "restart_seq": self.restart_seq,
             "volume": self.volume,
             "octave": self.octave,
+            "offset": self.offset,
         }
 
 
@@ -98,7 +101,7 @@ class Session:
         if cmd == "restart":
             s.restart_seq += 1
             return True
-        if cmd in ("set_volume", "set_octave"):
+        if cmd in ("set_volume", "set_octave", "set_offset"):
             # Mixer commands from remotes. The value must be a plain number
             # (bools are rejected — True would otherwise sneak in as 1);
             # out-of-range values are clamped into the slider ranges rather
@@ -109,6 +112,12 @@ class Session:
                 new = min(1.0, max(0.0, float(value)))
                 if new != s.volume:
                     s.volume = new
+                    return True
+                return False
+            if cmd == "set_offset":
+                new_offset = min(30.0, max(-30.0, float(value)))
+                if new_offset != s.offset:
+                    s.offset = new_offset
                     return True
                 return False
             new_octave = min(24, max(-24, int(value)))
@@ -170,7 +179,8 @@ def parse_command(
 
     Malformed input yields ``("", None, None, None)`` so callers can ignore
     it. ``value`` is the raw payload of the mixer commands (``set_volume``,
-    ``set_octave``); validation and clamping happen in :meth:`Session.apply`.
+    ``set_octave``, ``set_offset``); validation and clamping happen in
+    :meth:`Session.apply`.
     """
     try:
         d = json.loads(text)
