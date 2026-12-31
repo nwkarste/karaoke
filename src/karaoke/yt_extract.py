@@ -19,6 +19,7 @@ import logging
 import os
 import queue
 import re
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -183,7 +184,18 @@ def _generate_lyrics(
 class YouTubeExtractor:
     """Processes YouTube->reference jobs one at a time on a worker thread."""
 
-    def __init__(self, db_path: str | Path, workdir: str | Path | None = None):
+    def __init__(
+        self,
+        db_path: str | Path,
+        workdir: str | Path | None = None,
+        conn: sqlite3.Connection | None = None,
+        lock: threading.Lock | None = None,
+    ):
+        # Shared app connection + lock (server path): reuse instead of
+        # connect()ing per job, which re-ran PRAGMA/migrations/indexes and
+        # bypassed the app's serialization. None -> per-job connect() fallback.
+        self._conn = conn
+        self._lock = lock
         self.db_path = Path(db_path)
         self.workdir = Path(workdir or tempfile.mkdtemp(prefix="karaoke_yt_"))
         self.workdir.mkdir(parents=True, exist_ok=True)
@@ -337,19 +349,31 @@ class YouTubeExtractor:
             track_format = track[1] if track else None
             # 6. store in the database (idempotent by title+artist).
             log.info("job %s: [6/6] storing in database…", job.id)
-            conn = connect(self.db_path)
-            try:
-                song = upsert_song(
-                    conn,
-                    title=job.title or job.url,
-                    artist=job.artist or "",
-                    reference=ref.to_dict(),
-                    track=track_bytes,
-                    track_format=track_format,
-                    lyrics=lyrics,
-                )
-            finally:
-                conn.close()
+            if self._conn is not None and self._lock is not None:
+                with self._lock:
+                    song = upsert_song(
+                        self._conn,
+                        title=job.title or job.url,
+                        artist=job.artist or "",
+                        reference=ref.to_dict(),
+                        track=track_bytes,
+                        track_format=track_format,
+                        lyrics=lyrics,
+                    )
+            else:
+                conn = connect(self.db_path)
+                try:
+                    song = upsert_song(
+                        conn,
+                        title=job.title or job.url,
+                        artist=job.artist or "",
+                        reference=ref.to_dict(),
+                        track=track_bytes,
+                        track_format=track_format,
+                        lyrics=lyrics,
+                    )
+                finally:
+                    conn.close()
             job.status = "done"
             job.song_id = song["id"]
             log.info(

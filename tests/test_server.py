@@ -621,3 +621,18 @@ def test_track_etag_and_range(tmp_path):
         f"/api/references/{ref_id}/track", headers={"Range": "bytes=99-100"}
     )
     assert bad.status_code == 416
+
+
+def test_extractor_reuses_shared_connection(tmp_path):
+    import threading
+
+    from karaoke.yt_extract import YouTubeExtractor
+
+    conn = connect(tmp_path / "t.db")
+    try:
+        lock = threading.Lock()
+        extractor = YouTubeExtractor(tmp_path / "t.db", conn=conn, lock=lock)
+        assert extractor._conn is conn
+        assert extractor._lock is lock
+    finally:
+        conn.close()

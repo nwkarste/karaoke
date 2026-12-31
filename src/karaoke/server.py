@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS "references" (
 CREATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_references_artist ON "references" (artist);
 CREATE INDEX IF NOT EXISTS idx_references_title  ON "references" (title);
+CREATE INDEX IF NOT EXISTS idx_references_artist_title ON "references" (artist, title);
 CREATE INDEX IF NOT EXISTS idx_references_slug   ON "references" (slug);
 """
 
@@ -569,7 +570,9 @@ def create_app(db_path: str | Path) -> FastAPI:
     sessions = SessionManager()
 
     # YouTube -> reference extraction jobs (queued, processed one at a time).
-    extractor = YouTubeExtractor(db_file)
+    # Share the app's connection + lock so jobs don't open a second,
+    # unserialized connection per job (see YouTubeExtractor._store).
+    extractor = YouTubeExtractor(db_file, conn=db_conn, lock=db_lock)
 
     @app.websocket("/ws/session/{code}")
     async def ws_session(ws: WebSocket, code: str):
